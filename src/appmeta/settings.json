@@ -1,0 +1,84 @@
+{
+  "format_version": 1,
+  "version": 1,
+  "fields": {
+    "notion_token": {
+      "label": "Notion token",
+      "description": "Internal integration secret from notion.so/profile/integrations. Share your tasks database with that integration.",
+      "type": "string",
+      "default": "",
+      "max_length": 255,
+      "sensitive": true
+    },
+    "database": {
+      "label": "Tasks database",
+      "description": "Link to the database, or its ID.",
+      "type": "string",
+      "default": "",
+      "max_length": 255
+    },
+    "date_property": {
+      "label": "Date property",
+      "description": "Date property with each task's time block (a start and end time).",
+      "type": "string",
+      "default": "Date",
+      "min_length": 1,
+      "max_length": 64
+    },
+    "done_property": {
+      "label": "Done property",
+      "description": "Checkbox, status or select property that marks a task done.",
+      "type": "string",
+      "default": "Done",
+      "min_length": 1,
+      "max_length": 64
+    },
+    "done_value": {
+      "label": "Done option",
+      "description": "For a status or select Done property: the option that means done.",
+      "type": "string",
+      "default": "Done",
+      "max_length": 64
+    },
+    "estimate_property": {
+      "label": "Estimate property",
+      "description": "Optional. Used when a task has a start time but no end, e.g. a select like '30min' or a number of minutes.",
+      "type": "string",
+      "default": "",
+      "max_length": 64
+    },
+    "refresh_minutes": {
+      "label": "Refresh, minutes",
+      "type": "integer",
+      "default": 5,
+      "min": 1,
+      "max": 30,
+      "step": 1
+    },
+    "time_format": {
+      "label": "Time format",
+      "type": "enum",
+      "default": "12h",
+      "options": [
+        { "value": "12h", "label": "12-hour" },
+        { "value": "24h", "label": "24-hour" }
+      ]
+    },
+    "back_screen": {
+      "label": "Back screen",
+      "description": "What people facing your desk see.",
+      "type": "enum",
+      "default": "status",
+      "options": [
+        { "value": "status", "label": "Focus or free" },
+        { "value": "task", "label": "Status and task name" },
+        { "value": "off", "label": "Nothing" }
+      ]
+    },
+    "chime": {
+      "label": "Chime at block end",
+      "type": "boolean",
+      "default": true
+    }
+  }
+}
