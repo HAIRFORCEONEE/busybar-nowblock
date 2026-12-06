@@ -2,7 +2,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  accuracy,
   browseStart,
+  daySummary,
+  phaseProgress,
   estimateEnd,
   estimateReached,
   minutes,
@@ -72,15 +75,15 @@ test("progress counts done tasks", () => {
 
 test("a session alternates 25 minutes of work and 5 of rest", () => {
   const s = at("09:03");
-  assert.deepEqual(session(s, at("09:03"), 25, 5), { phase: "work", phaseEnd: at("09:28") });
-  assert.deepEqual(session(s, at("09:27"), 25, 5), { phase: "work", phaseEnd: at("09:28") });
-  assert.deepEqual(session(s, at("09:28"), 25, 5), { phase: "rest", phaseEnd: at("09:33") });
-  assert.deepEqual(session(s, at("09:33"), 25, 5), { phase: "work", phaseEnd: at("09:58") });
-  assert.deepEqual(session(s, at("10:00"), 25, 5), { phase: "rest", phaseEnd: at("10:03") });
+  assert.deepEqual(session(s, at("09:03"), 25, 5), { phase: "work", phaseStart: s, rounds: 0, phaseEnd: at("09:28") });
+  assert.deepEqual(session(s, at("09:27"), 25, 5), { phase: "work", phaseStart: s, rounds: 0, phaseEnd: at("09:28") });
+  assert.deepEqual(session(s, at("09:28"), 25, 5), { phase: "rest", phaseStart: at("09:28"), rounds: 1, phaseEnd: at("09:33") });
+  assert.deepEqual(session(s, at("09:33"), 25, 5), { phase: "work", phaseStart: at("09:33"), rounds: 1, phaseEnd: at("09:58") });
+  assert.deepEqual(session(s, at("10:00"), 25, 5), { phase: "rest", phaseStart: at("09:58"), rounds: 2, phaseEnd: at("10:03") });
 });
 
 test("with rests off, work goes on with no rounds", () => {
-  assert.deepEqual(session(at("09:00"), at("11:00"), 25, 0), { phase: "work", phaseEnd: null });
+  assert.deepEqual(session(at("09:00"), at("11:00"), 25, 0), { phase: "work", phaseStart: at("09:00"), rounds: 0, phaseEnd: null });
 });
 
 test("phase changes are noticed between two ticks", () => {
@@ -111,4 +114,31 @@ test("browsing starts at the active task, else the next undone one", () => {
   assert.equal(browseStart(day, "review"), 2);
   assert.equal(browseStart(day, null), 1);
   assert.equal(browseStart([], null), 0);
+});
+
+test("a session can run in fractions of a minute (the demo's fast rounds)", () => {
+  const s = at("09:00");
+  assert.equal(session(s, s + 61 * 1000, 1, 1 / 3).phase, "rest");
+  assert.equal(session(s, s + 81 * 1000, 1, 1 / 3).phase, "work");
+});
+
+test("progress through a phase", () => {
+  const s = session(at("09:00"), at("09:10"), 20, 5);
+  assert.equal(phaseProgress(s, at("09:10")), 0.5);
+  assert.equal(phaseProgress(session(at("09:00"), at("09:10"), 20, 0), at("09:10")), 0);
+});
+
+test("the day summary adds real time and compares it with the estimates", () => {
+  const blocks: Block[] = [
+    { id: "a", title: "a", start: at("08:00"), end: at("08:40"), estimate: 30, done: true },
+    { id: "b", title: "b", start: at("09:00"), end: at("10:00"), estimate: null, done: true },
+    { id: "c", title: "c", start: at("10:00"), end: null, estimate: 60, done: false },
+    { id: "d", title: "d", start: at("12:00"), end: null, estimate: 30, done: false },
+  ];
+  const s = daySummary(blocks, { id: "c", started: at("10:00") }, at("10:20"));
+  assert.equal(s.done, 2);
+  assert.equal(s.spent, (40 + 60 + 20) * MIN);
+  assert.equal(s.estimated, 30 * MIN);
+  assert.equal(accuracy(s), 133);
+  assert.equal(accuracy(daySummary([], null, at("10:00"))), null);
 });

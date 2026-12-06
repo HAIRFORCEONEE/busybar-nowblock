@@ -22,6 +22,7 @@ import { isFailure, Notion, type TaskSource } from "./notion";
 import {
   browseStart,
   dayBounds,
+  daySummary,
   estimateEnd,
   estimateReached,
   minutes,
@@ -43,6 +44,9 @@ const TOAST_MS = 3000;
 const CHIME = "shared/sounds/calendar_reminder_ends.snd";
 /** Where the task being worked on is kept, so a restart picks it up again. */
 const ACTIVE_KEY = "active";
+/** Demo mode's work round and rest: 1 minute and 20 seconds. */
+const DEMO_WORK_MIN = 1;
+const DEMO_REST_MIN = 1 / 3;
 
 // ---------- State ----------
 
@@ -150,7 +154,7 @@ function live(at: number): Live {
   }
   const next = nextTask(blocks, null);
   if (next) return { kind: "ready", next };
-  return blocks.length ? { kind: "clear" } : { kind: "empty" };
+  return blocks.length ? { kind: "clear", summary: daySummary(blocks, active, at) } : { kind: "empty" };
 }
 
 /** False until the settings have been read: until then the screen says "Loading...". */
@@ -164,6 +168,10 @@ function view(at: number): View {
       : { mode: "message", title: "Now Block", line: "Loading...", color: GREY };
   }
   const l = live(at);
+  // One step past the last task: the day so far.
+  if (browsing !== null && browsing >= blocks.length) {
+    return { mode: "summary", summary: daySummary(blocks, active, at), live: l, demo };
+  }
   if (browsing !== null && blocks[browsing]) {
     const b = blocks[browsing];
     return { mode: "browse", block: b, index: browsing, total: blocks.length, active: active?.id === b.id, live: l };
@@ -210,8 +218,8 @@ function draw(): void {
   })();
 }
 
-function showToast(text: string, color: string, keepUndo = false): void {
-  toast = { text, color };
+function showToast(text: string, color: string, keepUndo = false, flash = false): void {
+  toast = { text, color, flash };
   if (!keepUndo) undo = null;
   draw();
   setTimer("toast", () => {
@@ -333,12 +341,17 @@ function tick(): void {
   setTimer("tick", tick, untilNextTick(now));
 }
 
-/** Time to the next whole minute, or to the next rest or estimate if one comes sooner. */
+/** Time to the next whole minute, or to the next rest, estimate or step of the progress bar if one comes sooner. */
 function untilNextTick(now: number): number {
   let next = now + MINUTE - (now % MINUTE);
   if (active) {
     const s = session(active.started, now, settings.workMinutes, settings.restMinutes);
-    if (s.phaseEnd !== null && s.phaseEnd > now) next = Math.min(next, s.phaseEnd);
+    if (s.phaseEnd !== null && s.phaseEnd > now) {
+      next = Math.min(next, s.phaseEnd);
+      // The front bar moves in 36 steps per phase; never redraw more often than every 2 seconds.
+      const step = Math.max(2000, (s.phaseEnd - s.phaseStart) / 36);
+      next = Math.min(next, s.phaseStart + Math.ceil((now + 1 - s.phaseStart) / step) * step);
+    }
     const b = find(active.id);
     const est = b ? estimateEnd(active.started, b.estimate) : null;
     if (est !== null && est > now) next = Math.min(next, est);
@@ -359,6 +372,10 @@ function start(): void {
   if (!notion || !loaded) return;
   if (undo?.kind === "start" && toast) {
     cancelStart(undo);
+    return;
+  }
+  if (browsing !== null && browsing >= blocks.length) {
+    showToast("Day summary", GREY);
     return;
   }
   const n = notion;
@@ -442,6 +459,10 @@ function finish(): void {
     undoDone(undo);
     return;
   }
+  if (browsing !== null && browsing >= blocks.length) {
+    showToast("Day summary", GREY);
+    return;
+  }
   const n = notion;
   const target = browsing !== null ? blocks[browsing] : active ? find(active.id) : undefined;
   if (!target) {
@@ -471,7 +492,7 @@ function finish(): void {
     restartClock();
   }
   if (browsing !== null) setTimer("browse", stopBrowsing, BROWSE_IDLE_MS);
-  showToast(wasActive ? `Done! ${minutes(now - wasActive.started)}` : "Done!", GREEN);
+  showToast(wasActive ? `Done! ${minutes(now - wasActive.started)}` : "Done!", GREEN, false, true);
   undo = { kind: "done", block: target, was, active: wasActive };
 
   write(
@@ -526,7 +547,7 @@ function browse(delta: number): void {
   browsing =
     browsing === null
       ? browseStart(blocks, active?.id ?? null)
-      : Math.max(0, Math.min(blocks.length - 1, browsing + delta));
+      : Math.max(0, Math.min(blocks.length, browsing + delta)); // blocks.length: the day summary
   draw();
   setTimer("browse", stopBrowsing, BROWSE_IDLE_MS);
 }
@@ -593,7 +614,10 @@ function main(): void {
       demo = true;
       notion = new Demo();
       active = null;
-      showToast("Demo mode", AMBER, true);
+      // Sped up, so a whole round with its rest and chimes fits in under 2 minutes.
+      settings.workMinutes = DEMO_WORK_MIN;
+      settings.restMinutes = DEMO_REST_MIN;
+      showToast("Demo: fast", AMBER, true);
     }
     await refresh();
     if (stopped) return;

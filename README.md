@@ -7,7 +7,7 @@ Press **Start** and it writes the real start time to Notion and runs a focus tim
 round after round. Press **OK** when you finish: it writes the end time and ticks the task off. The back screen tells
 the people around you whether you're in FOCUS, on a BREAK, or FREE.
 
-![Working](screenshots/front-1.png) ![Resting](screenshots/front-2.png) ![Next up](screenshots/front-3.png) ![Over the estimate](screenshots/front-4.png)
+![Working](screenshots/front-1.png) ![Resting](screenshots/front-2.png) ![Done](screenshots/front-3.png) ![All done, with the day's real time against the estimates](screenshots/front-4.png)
 
 ## How it works
 
@@ -22,20 +22,27 @@ the people around you whether you're in FOCUS, on a BREAK, or FREE.
 - **Switching tasks:** scroll to another task and press Start. The one you were on gets its end time but isn't ticked
   off, so it stays in the list.
 - **The bar remembers** the task you're on. After a restart the timer carries on where it was.
+- **The day in numbers.** Turn the wheel past the last task, or finish them all: the real time spent today and how it
+  compares with the estimates, e.g. `4h10 spent · 112%` (took 12% longer than estimated; green within 10%, amber
+  within 50%, red beyond). Your planning gets a score at the end of each day.
 
 **Front screen**
 
 | Situation | Shows |
 | --- | --- |
 | Waiting | `Next: <task>`, `Press Start`, its estimate |
-| Working | task name, green countdown to the next rest, time left on the estimate |
-| Resting | task name in grey, amber countdown to back to work, `REST` |
+| Working | task name, green countdown to the next rest, time left on the estimate, a bar filling through the round |
+| Resting | task name in grey, amber countdown to back to work, `REST`, an amber bar |
+| Finished | the screen flashes green: `Done! 51m` |
 | Over the estimate | as working, with a red `+12m` |
-| All done | `All done today` |
+| All done | `All done today`, time spent, and how it compares with the estimates |
+| Past the last task (wheel) | `Today: 5 done`, time spent, the same comparison |
 
 **Back screen**
 
 - **FOCUS** · *break at 9:28 AM* while you work, **BREAK** · *back at 9:33 AM* while you rest, **FREE** between tasks.
+- While you work or rest, a large bar fills through the round, with a dot for each round done.
+- When everything's done: **FREE** · *4h10 on tasks today*.
 - Optionally the task name too, or nothing at all (see Settings).
 
 ## Controls
@@ -44,7 +51,7 @@ the people around you whether you're in FOCUS, on a BREAK, or FREE.
 | --- | --- |
 | Start / Pause | Start the next task, or the one you scrolled to. Press again at once to cancel. |
 | OK | Finish the task you're on. Press again at once to undo (Done as a checkbox only). On a task you scrolled to: tick it off, or untick it. |
-| Scroll wheel | Browse today's tasks. Returns to now after 10 seconds. |
+| Scroll wheel | Browse today's tasks; one step past the last is the day summary. Returns to now after 10 seconds. |
 | Hold Start / Pause | Refresh from Notion now. |
 | Back | Stop browsing, or quit. |
 
@@ -54,10 +61,11 @@ Now Block works with your own Notion tasks, so using it for real needs a Notion 
 anyone see it work first, without a Notion account, the app runs a **demo** until a Notion token and database are
 set: a sample day of seven tasks, kept in memory on the bar.
 
-- The screen says `Demo mode` at launch, and `DEMO` where the estimate or progress would be.
-- Everything works as it does with Notion: Start, work rounds and rests, OK, undo, switching tasks.
+- The screen says `Demo: fast` at launch, and `DEMO` where the next task's estimate would be.
+- Everything works as it does with Notion: Start, work rounds and rests, OK, undo, switching tasks, the day summary.
+- **It runs fast:** 1-minute work rounds and 20-second rests, and estimates of a minute or two, so a whole cycle
+  (focus, chime, break, back to work, done) shows in under 2 minutes. With Notion, the settings' lengths apply.
 - Nothing is sent anywhere and nothing is saved. The sample day starts over at every launch.
-- To see a rest without waiting 25 minutes, set **Work round** to 5 minutes in the settings.
 
 As soon as a token and database are filled in, the app uses Notion instead.
 

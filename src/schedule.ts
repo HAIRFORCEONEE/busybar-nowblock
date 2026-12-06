@@ -29,6 +29,10 @@ export interface Active {
 /** Where a work session stands. */
 export interface Session {
   phase: "work" | "rest";
+  /** When the current phase began, Unix ms. */
+  phaseStart: number;
+  /** Work rounds finished so far in this session. */
+  rounds: number;
   /** When the current phase ends, Unix ms; null when rests are off and work goes on until the task is done. */
   phaseEnd: number | null;
 }
@@ -88,15 +92,58 @@ export function progress(blocks: Block[]): { done: number; total: number } {
  * With `restMin` 0 there are no rests and no rounds.
  */
 export function session(started: number, now: number, workMin: number, restMin: number): Session {
-  if (restMin <= 0 || workMin <= 0) return { phase: "work", phaseEnd: null };
+  if (restMin <= 0 || workMin <= 0) return { phase: "work", phaseStart: started, rounds: 0, phaseEnd: null };
   const work = workMin * MINUTE;
   const cycle = work + restMin * MINUTE;
   const elapsed = Math.max(0, now - started);
   const round = Math.floor(elapsed / cycle);
   const roundStart = started + round * cycle;
   return elapsed - round * cycle < work
-    ? { phase: "work", phaseEnd: roundStart + work }
-    : { phase: "rest", phaseEnd: roundStart + cycle };
+    ? { phase: "work", phaseStart: roundStart, rounds: round, phaseEnd: roundStart + work }
+    : { phase: "rest", phaseStart: roundStart + work, rounds: round + 1, phaseEnd: roundStart + cycle };
+}
+
+/** How far through its phase a session is at `now`, 0 to 1; 0 when the phase has no end. */
+export function phaseProgress(s: Session, now: number): number {
+  if (s.phaseEnd === null || s.phaseEnd <= s.phaseStart) return 0;
+  return Math.max(0, Math.min(1, (now - s.phaseStart) / (s.phaseEnd - s.phaseStart)));
+}
+
+/** The day so far: real time on finished tasks (plus the one on now), and what was estimated for them. */
+export interface DaySummary {
+  /** Tasks finished today. */
+  done: number;
+  /** Time spent, ms: start to end of each finished task, plus the active task so far. */
+  spent: number;
+  /** Estimates of the finished tasks that have one, ms. */
+  estimated: number;
+  /** Time spent on just those finished tasks that have an estimate, ms, to compare with `estimated`. */
+  spentEstimated: number;
+}
+
+export function daySummary(blocks: Block[], active: Active | null, now: number): DaySummary {
+  const out: DaySummary = { done: 0, spent: 0, estimated: 0, spentEstimated: 0 };
+  for (const b of blocks) {
+    if (b.done && b.end !== null) {
+      const t = b.end - b.start;
+      out.done++;
+      out.spent += t;
+      if (b.estimate !== null) {
+        out.estimated += b.estimate * MINUTE;
+        out.spentEstimated += t;
+      }
+    } else if (b.done) {
+      out.done++;
+    } else if (active && b.id === active.id) {
+      out.spent += Math.max(0, now - active.started);
+    }
+  }
+  return out;
+}
+
+/** Real time as a share of the estimate, in whole percent ("112" = took 12% longer), or null without estimates. */
+export function accuracy(s: DaySummary): number | null {
+  return s.estimated > 0 ? Math.round((s.spentEstimated / s.estimated) * 100) : null;
 }
 
 /** When the estimate runs out for a task started at `started`, or null without an estimate. */

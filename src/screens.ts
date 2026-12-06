@@ -1,7 +1,7 @@
 // What each screen shows, as display elements. The front screen (72×16) is for you; the back screen
 // (160×80, one grey) faces the room. Every element has a fixed id, so a redraw replaces it in place.
 
-import { minutes, type Block, type Session } from "./schedule";
+import { accuracy, minutes, phaseProgress, type Block, type DaySummary, type Session } from "./schedule";
 import { clock, stamp } from "./text";
 
 type Element = Record<string, unknown> & { id: string };
@@ -11,24 +11,28 @@ export const AMBER = "#FFB000FF";
 export const RED = "#FF5A4AFF";
 export const WHITE = "#FFFFFFFF";
 export const GREY = "#FFFFFF80";
+const BLACK = "#000000FF";
 
 /** Short message that briefly replaces the bottom line, e.g. "Done!". */
 export interface Toast {
   text: string;
   color: string;
+  /** Fill the whole front screen with the colour for a moment, e.g. when a task is done. */
+  flash?: boolean;
 }
 
 /** Where the day stands, apart from browsing. */
 export type Live =
   | { kind: "working"; block: Block; started: number; session: Session; estimateEnd: number | null }
   | { kind: "ready"; next: Block }
-  | { kind: "clear" } // every task today is done
+  | { kind: "clear"; summary: DaySummary } // every task today is done
   | { kind: "empty" }; // no timed tasks today
 
 export type View =
   | { mode: "message"; title: string; line: string; color: string }
   | { mode: "live"; live: Live; done: number; total: number; demo: boolean }
-  | { mode: "browse"; block: Block; index: number; total: number; active: boolean; live: Live };
+  | { mode: "browse"; block: Block; index: number; total: number; active: boolean; live: Live }
+  | { mode: "summary"; summary: DaySummary; live: Live; demo: boolean };
 
 export interface DrawOptions {
   at: number;
@@ -71,6 +75,20 @@ function right(text: string, color: string): Element {
   return { id: "right", type: "text", x: 72, y: 10, align: "top_right", text, font: "tiny", color };
 }
 
+/** A thin bar along the bottom edge that fills through the current work round or rest. */
+function bar(progress: number, color: string): Element[] {
+  // Steps of 2 pixels: the bar moves often enough to watch, and the screen is redrawn no more than that.
+  const w = Math.floor((progress * 72) / 2) * 2;
+  return w >= 2 ? [{ id: "bar", type: "rectangle", x: 0, y: 15, width: w, height: 1, fill: "solid", fill_colors: [color], border_width: 0 }] : [];
+}
+
+/** "4h10", the day's real time; "112%" against the estimates, coloured by how close it came. */
+function summaryTags(s: DaySummary): { spent: string; acc: Element | null } {
+  const a = accuracy(s);
+  const color = a === null ? GREY : a <= 110 ? GREEN : a <= 150 ? AMBER : RED;
+  return { spent: minutes(s.spent), acc: a === null ? null : right(`${a}%`, color) };
+}
+
 /** Time left on the estimate, or how far over it, at `at`. */
 function estimateTag(estimateEnd: number | null, at: number, fallback: Element): Element {
   if (estimateEnd === null) return fallback;
@@ -79,6 +97,15 @@ function estimateTag(estimateEnd: number | null, at: number, fallback: Element):
 
 function front(view: View, o: DrawOptions): Element[] {
   if (view.mode === "message") return [top(view.title, WHITE), left(view.line, view.color)];
+
+  if (view.mode === "summary") {
+    // The card after the last task: real time today against the estimates.
+    const t = summaryTags(view.summary);
+    const els = [top(`Today: ${view.summary.done} done`, WHITE), left(`${t.spent} spent`, WHITE)];
+    if (t.acc) els.push(t.acc);
+    else if (view.demo) els.push(right("DEMO", AMBER));
+    return els;
+  }
 
   if (view.mode === "browse") {
     const b = view.block;
@@ -95,7 +122,9 @@ function front(view: View, o: DrawOptions): Element[] {
   switch (n.kind) {
     case "working": {
       const s = n.session;
-      if (s.phase === "rest") return [top(n.block.title, GREY), countdown(s.phaseEnd!, AMBER), right("REST", AMBER)];
+      if (s.phase === "rest") {
+        return [top(n.block.title, GREY), countdown(s.phaseEnd!, AMBER), right("REST", AMBER), ...bar(phaseProgress(s, o.at), AMBER)];
+      }
       // The round's countdown; with rests off, the estimate's, or time since Start without one.
       const clockEl =
         s.phaseEnd !== null
@@ -103,7 +132,7 @@ function front(view: View, o: DrawOptions): Element[] {
           : n.estimateEnd !== null && n.estimateEnd > o.at
             ? countdown(n.estimateEnd, GREEN)
             : countdown(n.started, n.estimateEnd !== null ? RED : GREEN, "time_since");
-      return [top(n.block.title, WHITE), clockEl, estimateTag(n.estimateEnd, o.at, count)];
+      return [top(n.block.title, WHITE), clockEl, estimateTag(n.estimateEnd, o.at, count), ...bar(phaseProgress(s, o.at), GREEN)];
     }
     case "ready": {
       // In demo mode the tag says so, where the estimate would be: the tasks are samples, not the user's.
@@ -114,10 +143,13 @@ function front(view: View, o: DrawOptions): Element[] {
           : count;
       return [top(`Next: ${n.next.title}`, WHITE), left("Press Start", GREEN), est];
     }
-    case "clear":
-      return [top("All done today", GREEN), left(`${view.done}/${view.total} tasks`, GREY)].concat(
-        view.demo ? [right("DEMO", AMBER)] : [],
+    case "clear": {
+      // Everything's done: how long it really took, and how that compares with the estimates.
+      const t = summaryTags(n.summary);
+      return [top("All done today", GREEN), left(`${t.spent} spent`, WHITE)].concat(
+        t.acc ? [t.acc] : view.demo ? [right("DEMO", AMBER)] : [],
       );
+    }
     case "empty":
       return [top("No tasks today", WHITE), left("Plan in Notion", GREY)];
   }
@@ -139,8 +171,12 @@ function back(view: View, o: DrawOptions): Element[] {
   let status = "FREE";
   let line = "for today";
   let task = "";
+  let progress: number | null = null;
+  let rounds = 0;
   if (n.kind === "working") {
     task = n.block.title;
+    if (n.session.phaseEnd !== null) progress = phaseProgress(n.session, o.at);
+    rounds = n.session.rounds;
     if (n.session.phase === "rest") {
       status = "BREAK";
       line = `back at ${clock(n.session.phaseEnd!, o.hour12, true)}`;
@@ -150,6 +186,8 @@ function back(view: View, o: DrawOptions): Element[] {
     }
   } else if (n.kind === "ready") {
     line = "between tasks";
+  } else if (n.kind === "clear" && n.summary.spent > 0) {
+    line = `${minutes(n.summary.spent)} on tasks today`;
   }
 
   // The status icons take the right edge of the back screen, so text centres on the space left of them.
@@ -157,13 +195,25 @@ function back(view: View, o: DrawOptions): Element[] {
     { id: "b_status", type: "text", display: "back", x: 72, y: 26, align: "center", text: status, font: "extra_large" },
     { id: "b_line", type: "text", display: "back", x: 72, y: 52, align: "center", text: line, font: "normal" },
   ];
+  // A bar that fills through the round, and a dot for each round finished: readable from across the room.
+  if (progress !== null) {
+    const w = Math.round(progress * 128);
+    els.push({ id: "b_frame", type: "rectangle", display: "back", x: 8, y: 61, width: 132, height: 6, border_width: 1, border_color: WHITE });
+    if (w > 0) {
+      els.push({ id: "b_fill", type: "rectangle", display: "back", x: 10, y: 63, width: w, height: 2, fill: "solid", fill_colors: [WHITE], border_width: 0 });
+    }
+    // With the task name on the back screen, its line takes the dots' place.
+    for (let i = 0; o.backScreen !== "task" && i < Math.min(rounds, 8); i++) {
+      els.push({ id: `b_dot${i}`, type: "rectangle", display: "back", x: 74 - Math.min(rounds, 8) * 4 + i * 8, y: 70, width: 4, height: 4, fill: "solid", fill_colors: [WHITE], border_width: 0 });
+    }
+  }
   if (o.backScreen === "task" && task) {
     els.push({
       id: "b_task",
       type: "text",
       display: "back",
       x: 72,
-      y: 70,
+      y: progress !== null ? 75 : 70,
       align: "center",
       width: 140,
       text: task,
@@ -179,7 +229,13 @@ function back(view: View, o: DrawOptions): Element[] {
 /** All elements for this moment. A toast takes the bottom-left of the front screen. */
 export function elements(view: View, o: DrawOptions): Element[] {
   let f = front(view, o);
-  if (o.toast) {
+  if (o.toast?.flash) {
+    // The whole front screen lights up, with the message on it in black.
+    f = [
+      { id: "flash", type: "rectangle", x: 0, y: 0, width: 72, height: 16, fill: "solid", fill_colors: [o.toast.color], border_width: 0, z_index: 1 },
+      { id: "flash_t", type: "text", x: 36, y: 8, align: "center", text: o.toast.text, font: "small", color: BLACK, z_index: 2 },
+    ];
+  } else if (o.toast) {
     f = f.filter((e) => e.id !== "left" && e.id !== "count");
     f.push(left(o.toast.text, o.toast.color));
   }
