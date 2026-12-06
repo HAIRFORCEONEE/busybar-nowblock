@@ -4,6 +4,9 @@
 // Notion and runs work rounds and rests (25 and 5 minutes by default). OK finishes it: the bar writes the end
 // time and ticks it off. Rest counts toward the task's time.
 //
+// With no Notion token or database set, a sample day in memory stands in for Notion (demo mode, src/demo.ts),
+// so the app can be tried without a Notion connection.
+//
 // Front screen: the task, the round's countdown, and time left on the estimate.
 // Back screen: FOCUS, BREAK or FREE for the people around you.
 //   Scroll wheel        browse today's tasks
@@ -14,7 +17,8 @@
 
 import { device } from "@shared/device";
 import manifest from "./appmeta/manifest.json";
-import { isFailure, Notion } from "./notion";
+import { Demo } from "./demo";
+import { isFailure, Notion, type TaskSource } from "./notion";
 import {
   browseStart,
   dayBounds,
@@ -43,7 +47,12 @@ const ACTIVE_KEY = "active";
 // ---------- State ----------
 
 let settings: Settings = DEFAULTS;
-let notion: Notion | null = null;
+let notion: TaskSource | null = null;
+/**
+ * Demo mode: no Notion token or database is set, so a sample day kept in memory stands in for Notion.
+ * Trying Now Block for real needs a Notion connection; the demo shows the whole flow without one.
+ */
+let demo = false;
 /** Today's timed tasks, in the day's order. */
 let blocks: Block[] = [];
 let loaded = false;
@@ -112,6 +121,7 @@ function loadActive(): Active | null {
 function setActive(a: Active | null): void {
   if (sameActive(active, a)) return;
   active = a;
+  if (demo) return;
   try {
     if (a) localStorage.setItem(ACTIVE_KEY, JSON.stringify(a));
     else localStorage.removeItem(ACTIVE_KEY);
@@ -143,14 +153,11 @@ function live(at: number): Live {
   return blocks.length ? { kind: "clear" } : { kind: "empty" };
 }
 
-/** False until the settings have been read: until then the screen says "Loading...", not "Open Setup". */
+/** False until the settings have been read: until then the screen says "Loading...". */
 let ready = false;
 
 function view(at: number): View {
   if (!ready) return { mode: "message", title: "Now Block", line: "Loading...", color: GREY };
-  if (!settings.notion.token || !settings.notion.databaseId) {
-    return { mode: "message", title: "Now Block", line: "Open Setup", color: AMBER };
-  }
   if (!loaded) {
     return problem
       ? { mode: "message", title: "Now Block", line: problem, color: RED }
@@ -162,7 +169,7 @@ function view(at: number): View {
     return { mode: "browse", block: b, index: browsing, total: blocks.length, active: active?.id === b.id, live: l };
   }
   const p = progress(blocks);
-  return { mode: "live", live: l, done: p.done, total: p.total };
+  return { mode: "live", live: l, done: p.done, total: p.total, demo };
 }
 
 let drawing = false; // a frame is on its way
@@ -581,8 +588,14 @@ function main(): void {
     draw();
     if (settings.notion.token && settings.notion.databaseId) {
       notion = new Notion(settings.notion);
-      await refresh();
+    } else {
+      // No Notion set up: run the sample day. It isn't saved, so neither is the task being worked on.
+      demo = true;
+      notion = new Demo();
+      active = null;
+      showToast("Demo mode", AMBER, true);
     }
+    await refresh();
     if (stopped) return;
     tick();
   })();

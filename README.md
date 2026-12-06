@@ -48,6 +48,19 @@ the people around you whether you're in FOCUS, on a BREAK, or FREE.
 | Hold Start / Pause | Refresh from Notion now. |
 | Back | Stop browsing, or quit. |
 
+## Demo mode: try it without Notion
+
+Now Block works with your own Notion tasks, so using it for real needs a Notion connection (see Set up). To let
+anyone see it work first, without a Notion account, the app runs a **demo** until a Notion token and database are
+set: a sample day of seven tasks, kept in memory on the bar.
+
+- The screen says `Demo mode` at launch, and `DEMO` where the estimate or progress would be.
+- Everything works as it does with Notion: Start, work rounds and rests, OK, undo, switching tasks.
+- Nothing is sent anywhere and nothing is saved. The sample day starts over at every launch.
+- To see a rest without waiting 25 minutes, set **Work round** to 5 minutes in the settings.
+
+As soon as a token and database are filled in, the app uses Notion instead.
+
 ## Set up
 
 1. **Create a Notion connection.** In Notion, open **Developer tools** → **Developer connections** → **New connection**
@@ -76,7 +89,7 @@ Tasks with a date but no time (all-day) aren't shown: they have no place in the 
 
 | Setting | Default | |
 | --- | --- | --- |
-| Notion token | | The connection's API token. Stored on the bar, shown masked. |
+| Notion token | | The connection's API token. Stored on the bar, shown masked. Without it, the app runs the demo. |
 | Tasks database | | Link or ID. |
 | Date property | `Date` | |
 | Done property | `Done` | |
@@ -93,7 +106,6 @@ Tasks with a date but no time (all-day) aren't shown: they have no place in the 
 
 | Message | What to do |
 | --- | --- |
-| Open Setup | Add the token and database in the settings. |
 | Check token | Notion didn't accept the token. Copy the secret again. |
 | Share DB | Notion can't find the database: give the connection access to it (step 2), or check the link. |
 | Date prop? / Done prop? | No property with that name and type. Check the names in the settings, including capitals. |
@@ -129,6 +141,7 @@ account, see [test/README.md](test/README.md).
 | --- | --- |
 | `src/main.ts` | Entry point: state, the timer, buttons, Notion writes, drawing |
 | `src/notion.ts` | Notion API client |
+| `src/demo.ts` | The demo's sample day, used until Notion is set up |
 | `src/schedule.ts` | The next task, work and rest rounds, estimates — pure functions, tested in `test/` |
 | `src/screens.ts` | Display elements for the front and back screens |
 | `src/settings.ts`, `src/appmeta/settings.json` | Settings |

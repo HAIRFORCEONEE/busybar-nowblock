@@ -39,7 +39,7 @@ to check memory), `/_mock/fail?n=3` (the next requests fail with 503) and `/_moc
 | Wheel to another task, Start | that task's timer | FOCUS | the previous task gets an end, not Done |
 | Restart the app while working | the same timer, where it was | FOCUS | unchanged |
 | Hold Start | `Refreshing` | unchanged | read again |
-| No token or database | `Open Setup` | blank | |
+| No token or database (demo mode) | `Demo mode`, then the sample day's first task with `DEMO` | as with Notion | nothing is sent |
 | Wrong token / not shared / property not found | `Check token` / `Share DB` / `Date prop?` | blank | |
 
 The task being worked on is kept in the app's `localStorage`, so restarting the mock doesn't stop it. Finish it with

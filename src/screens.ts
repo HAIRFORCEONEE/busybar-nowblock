@@ -27,7 +27,7 @@ export type Live =
 
 export type View =
   | { mode: "message"; title: string; line: string; color: string }
-  | { mode: "live"; live: Live; done: number; total: number }
+  | { mode: "live"; live: Live; done: number; total: number; demo: boolean }
   | { mode: "browse"; block: Block; index: number; total: number; active: boolean; live: Live };
 
 export interface DrawOptions {
@@ -106,11 +106,18 @@ function front(view: View, o: DrawOptions): Element[] {
       return [top(n.block.title, WHITE), clockEl, estimateTag(n.estimateEnd, o.at, count)];
     }
     case "ready": {
-      const est = n.next.estimate !== null ? right(minutes(n.next.estimate * 60 * 1000), GREY) : count;
+      // In demo mode the tag says so, where the estimate would be: the tasks are samples, not the user's.
+      const est = view.demo
+        ? right("DEMO", AMBER)
+        : n.next.estimate !== null
+          ? right(minutes(n.next.estimate * 60 * 1000), GREY)
+          : count;
       return [top(`Next: ${n.next.title}`, WHITE), left("Press Start", GREEN), est];
     }
     case "clear":
-      return [top("All done today", GREEN), left(`${view.done}/${view.total} tasks`, GREY)];
+      return [top("All done today", GREEN), left(`${view.done}/${view.total} tasks`, GREY)].concat(
+        view.demo ? [right("DEMO", AMBER)] : [],
+      );
     case "empty":
       return [top("No tasks today", WHITE), left("Plan in Notion", GREY)];
   }

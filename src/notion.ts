@@ -58,7 +58,19 @@ export function parseDatabaseId(input: string): string | null {
   return all ? all[all.length - 1].toLowerCase() : null;
 }
 
-export class Notion {
+/** Where the day's tasks come from and go to: Notion, or the in-memory sample day of demo mode. */
+export interface TaskSource {
+  /** Today's timed tasks, sorted. `from` and `to` are local midnights, Unix ms. */
+  today(from: number, to: number): Promise<Block[]>;
+  /** One task by its id, or null. */
+  task(id: string): Promise<Block | null>;
+  /** Writes a task's times and/or done state. */
+  update(id: string, change: { times?: { start: number; end: number | null }; done?: boolean }): Promise<void>;
+  /** Whether done can be undone. */
+  canUndo(): boolean;
+}
+
+export class Notion implements TaskSource {
   private schema: Schema | null = null;
   private readonly cfg: NotionConfig;
 

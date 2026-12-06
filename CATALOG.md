@@ -11,6 +11,8 @@ With real start and end times in Notion, formulas such as *actual time* and *est
 
 The **back screen** faces the room: **FOCUS**, break at 9:28 AM; **BREAK**, back at 9:33 AM; or **FREE** between tasks. It can also show the task name, or stay dark.
 
+**Try it without Notion:** until you add a Notion token, Now Block runs a demo day of sample tasks, marked DEMO, so you can see the whole flow first. Nothing is sent or saved.
+
 ## Controls
 
 - **Start / Pause**: start the next task, or the one you scrolled to. Press again at once to cancel.
