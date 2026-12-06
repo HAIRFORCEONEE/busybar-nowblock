@@ -24,6 +24,34 @@ export interface Active {
   id: string;
   /** When Start was pressed, Unix ms. */
   started: number;
+  /** Time spent paused so far, ms (pauses that have ended). */
+  paused?: number;
+  /** When the current pause began, Unix ms, or null/absent when not paused. */
+  pausedAt?: number | null;
+}
+
+/**
+ * The task's own clock leaves pauses out. Its origin is the start moved later by the pauses so far, and while
+ * paused it stands still at the moment the pause began. Rounds, rests and the estimate all run on this clock.
+ */
+export function workOrigin(a: Active): number {
+  return a.started + (a.paused ?? 0);
+}
+
+/** The moment on the task's clock: now, or when the pause began while paused. */
+export function workClock(a: Active, now: number): number {
+  return a.pausedAt ?? now;
+}
+
+/** Time actually worked on the task, pauses left out, ms. */
+export function worked(a: Active, now: number): number {
+  return Math.max(0, workClock(a, now) - workOrigin(a));
+}
+
+/** The task with a pause begun at `now`, or ended at `now` (its length added to the pauses). */
+export function togglePause(a: Active, now: number): Active {
+  if (a.pausedAt) return { id: a.id, started: a.started, paused: (a.paused ?? 0) + Math.max(0, now - a.pausedAt), pausedAt: null };
+  return { id: a.id, started: a.started, paused: a.paused ?? 0, pausedAt: now };
 }
 
 /** Where a work session stands. */
@@ -135,7 +163,7 @@ export function daySummary(blocks: Block[], active: Active | null, now: number):
     } else if (b.done) {
       out.done++;
     } else if (active && b.id === active.id) {
-      out.spent += Math.max(0, now - active.started);
+      out.spent += worked(active, now);
     }
   }
   return out;

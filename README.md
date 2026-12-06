@@ -19,6 +19,9 @@ the people around you whether you're in FOCUS, on a BREAK, or FREE.
   Past it, a red `+12m`. Nothing stops: the estimate is only there to measure against.
 - **OK writes the real end time** and ticks the task off. Rest counts toward the task's time. With real start and end
   times, Notion formulas such as *actual time* or *estimate accuracy* show what happened, not the plan.
+- **Pause:** press Start / Pause while working. The timer stands still, the back screen says **PAUSED**, and the
+  time away is left out: when you finish, the end time written to Notion is the start plus the time actually worked,
+  so *actual time* formulas count work only. Press Start / Pause again to carry on where you were.
 - **Switching tasks:** scroll to another task and press Start. The one you were on gets its end time but isn't ticked
   off, so it stays in the list.
 - **The bar remembers** the task you're on. After a restart the timer carries on where it was.
@@ -33,14 +36,16 @@ the people around you whether you're in FOCUS, on a BREAK, or FREE.
 | Waiting | `Next: <task>`, `Press Start`, its estimate |
 | Working | task name, green countdown to the next rest, time left on the estimate, a bar filling through the round |
 | Resting | task name in grey, amber countdown to back to work, `REST`, an amber bar |
-| Finished | the screen flashes green: `Done! 51m` |
+| Paused | task name in grey, amber count-up of the time away, `PAUSE`, the bar standing still |
+| Start, pause, carry on, finish | a shape pulses out from the centre and fills the screen: `Started`, `Paused`, `Back to it`, `Done! 51m` |
 | Over the estimate | as working, with a red `+12m` |
 | All done | `All done today`, time spent, and how it compares with the estimates |
 | Past the last task (wheel) | `Today: 5 done`, time spent, the same comparison |
 
 **Back screen**
 
-- **FOCUS** · *break at 9:28 AM* while you work, **BREAK** · *back at 9:33 AM* while you rest, **FREE** between tasks.
+- **FOCUS** · *break at 9:28 AM* while you work, **BREAK** · *back at 9:33 AM* while you rest, **PAUSED** · *since 9:41 AM*,
+  **FREE** between tasks.
 - While you work or rest, a large bar fills through the round, with a dot for each round done.
 - When everything's done: **FREE** · *4h10 on tasks today*.
 - Optionally the task name too, or nothing at all (see Settings).
@@ -49,7 +54,7 @@ the people around you whether you're in FOCUS, on a BREAK, or FREE.
 
 | Control | What it does |
 | --- | --- |
-| Start / Pause | Start the next task, or the one you scrolled to. Press again at once to cancel. |
+| Start / Pause | Start the next task, or the one you scrolled to (press again at once to cancel). While working: pause, and carry on. |
 | OK | Finish the task you're on. Press again at once to undo (Done as a checkbox only). On a task you scrolled to: tick it off, or untick it. |
 | Scroll wheel | Browse today's tasks; one step past the last is the day summary. Returns to now after 10 seconds. |
 | Hold Start / Pause | Refresh from Notion now. |

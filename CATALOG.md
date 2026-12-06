@@ -16,7 +16,7 @@ The **back screen** faces the room: **FOCUS**, break at 9:28 AM; **BREAK**, back
 
 ## Controls
 
-- **Start / Pause**: start the next task, or the one you scrolled to. Press again at once to cancel.
+- **Start / Pause**: start the next task, or the one you scrolled to (press again at once to cancel). While working, pause and carry on: time away is left out of the task's time.
 - **OK**: finish the task. Press again at once to undo (with a Done checkbox).
 - **Scroll wheel**: browse today's tasks. Start on another task switches to it.
 - **Hold Start / Pause**: refresh from Notion.

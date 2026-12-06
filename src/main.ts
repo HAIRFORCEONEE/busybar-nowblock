@@ -10,7 +10,8 @@
 // Front screen: the task, the round's countdown, and time left on the estimate.
 // Back screen: FOCUS, BREAK or FREE for the people around you.
 //   Scroll wheel        browse today's tasks
-//   Start / Pause       start the next task, or the one you browsed to (press again at once to cancel)
+//   Start / Pause       start the next task, or the one you browsed to (press again at once to cancel);
+//                       while working, pause and carry on
 //   Start / Pause, hold refresh from Notion
 //   OK                  finish the task (press again at once to undo); on a browsed task, tick it off
 //   Back                leave browsing, or quit
@@ -30,6 +31,10 @@ import {
   phaseChanged,
   progress,
   session,
+  togglePause,
+  workClock,
+  workOrigin,
+  worked,
   type Active,
   type Block,
 } from "./schedule";
@@ -41,6 +46,11 @@ const MINUTE = 60 * 1000;
 /** Browsing returns to the live view after this long without input. */
 const BROWSE_IDLE_MS = 10 * 1000;
 const TOAST_MS = 3000;
+/** The pulse that opens a flash: frames, and time per frame. */
+const PULSE_FRAMES = 4;
+const PULSE_STEP_MS = 80;
+/** How long the full flash holds before its message moves to the bottom line. */
+const FLASH_HOLD_MS = 900;
 const CHIME = "shared/sounds/calendar_reminder_ends.snd";
 /** Where the task being worked on is kept, so a restart picks it up again. */
 const ACTIVE_KEY = "active";
@@ -79,7 +89,8 @@ type Undo =
   | { kind: "done"; block: Block; was: { end: number | null }; active: Active | null };
 let undo: Undo | null = null;
 
-const timers: Record<"tick" | "refresh" | "browse" | "toast", ReturnType<typeof setTimeout> | undefined> = {
+const timers: Record<"tick" | "refresh" | "browse" | "toast" | "pulse", ReturnType<typeof setTimeout> | undefined> = {
+  pulse: undefined,
   tick: undefined,
   refresh: undefined,
   browse: undefined,
@@ -135,7 +146,13 @@ function setActive(a: Active | null): void {
 }
 
 const sameActive = (a: Active | null, b: Active | null) =>
-  a === b || (a !== null && b !== null && a.id === b.id && a.started === b.started);
+  a === b ||
+  (a !== null &&
+    b !== null &&
+    a.id === b.id &&
+    a.started === b.started &&
+    (a.paused ?? 0) === (b.paused ?? 0) &&
+    (a.pausedAt ?? null) === (b.pausedAt ?? null));
 
 const find = (id: string | undefined) => (id === undefined ? undefined : blocks.find((b) => b.id === id));
 
@@ -144,12 +161,17 @@ const find = (id: string | undefined) => (id === undefined ? undefined : blocks.
 function live(at: number): Live {
   const b = active ? find(active.id) : undefined;
   if (active && b) {
+    // Everything runs on the task's own clock, which stands still while paused.
+    const origin = workOrigin(active);
+    const clockAt = workClock(active, at);
     return {
       kind: "working",
       block: b,
-      started: active.started,
-      session: session(active.started, at, settings.workMinutes, settings.restMinutes),
-      estimateEnd: estimateEnd(active.started, b.estimate),
+      started: origin,
+      now: clockAt,
+      pausedAt: active.pausedAt ?? null,
+      session: session(origin, clockAt, settings.workMinutes, settings.restMinutes),
+      estimateEnd: estimateEnd(origin, b.estimate),
     };
   }
   const next = nextTask(blocks, null);
@@ -219,14 +241,34 @@ function draw(): void {
 }
 
 function showToast(text: string, color: string, keepUndo = false, flash = false): void {
-  toast = { text, color, flash };
+  toast = { text, color, flash, frame: flash ? 0 : null };
   if (!keepUndo) undo = null;
   draw();
+  if (flash) {
+    const t = toast;
+    setTimer("pulse", () => pulse(t), PULSE_STEP_MS);
+  }
   setTimer("toast", () => {
     toast = null;
     undo = null;
     draw();
   }, TOAST_MS);
+}
+
+/**
+ * Plays a flash: the pulse grows out over a few frames, the full screen with the message holds a moment, then the
+ * message carries on in the bottom-left like any toast. One short burst of redraws, only after a button press.
+ */
+function pulse(t: Toast): void {
+  if (toast !== t) return;
+  if (t.frame !== null && t.frame !== undefined) {
+    t.frame = t.frame + 1 >= PULSE_FRAMES ? null : t.frame + 1;
+    draw();
+    setTimer("pulse", () => pulse(t), t.frame === null ? FLASH_HOLD_MS : PULSE_STEP_MS);
+    return;
+  }
+  t.flash = false;
+  draw();
 }
 
 function chime(): void {
@@ -326,10 +368,14 @@ function tick(): void {
   const now = Date.now();
   if (active) {
     const b = find(active.id);
-    const est = b ? estimateEnd(active.started, b.estimate) : null;
+    const origin = workOrigin(active);
+    const est = b ? estimateEnd(origin, b.estimate) : null;
+    // While paused the task's clock stands still, so nothing comes up.
+    const before = Math.max(lastTick, origin);
+    const after = workClock(active, now);
     if (
-      phaseChanged(active.started, lastTick, now, settings.workMinutes, settings.restMinutes) ||
-      estimateReached(lastTick, now, est)
+      after > before &&
+      (phaseChanged(origin, before, after, settings.workMinutes, settings.restMinutes) || estimateReached(before, after, est))
     ) {
       chime();
     }
@@ -344,8 +390,9 @@ function tick(): void {
 /** Time to the next whole minute, or to the next rest, estimate or step of the progress bar if one comes sooner. */
 function untilNextTick(now: number): number {
   let next = now + MINUTE - (now % MINUTE);
-  if (active) {
-    const s = session(active.started, now, settings.workMinutes, settings.restMinutes);
+  if (active && !active.pausedAt) {
+    const origin = workOrigin(active);
+    const s = session(origin, now, settings.workMinutes, settings.restMinutes);
     if (s.phaseEnd !== null && s.phaseEnd > now) {
       next = Math.min(next, s.phaseEnd);
       // The front bar moves in 36 steps per phase; never redraw more often than every 2 seconds.
@@ -353,7 +400,7 @@ function untilNextTick(now: number): number {
       next = Math.min(next, s.phaseStart + Math.ceil((now + 1 - s.phaseStart) / step) * step);
     }
     const b = find(active.id);
-    const est = b ? estimateEnd(active.started, b.estimate) : null;
+    const est = b ? estimateEnd(origin, b.estimate) : null;
     if (est !== null && est > now) next = Math.min(next, est);
   }
   return next - now + 50;
@@ -379,13 +426,18 @@ function start(): void {
     return;
   }
   const n = notion;
-  const target = browsing !== null ? blocks[browsing] : active ? null : nextTask(blocks, null);
+  // While working, Start / Pause pauses the task, or carries on after a pause.
+  if (browsing === null && active) {
+    pause();
+    return;
+  }
+  const target = browsing !== null ? blocks[browsing] : nextTask(blocks, null);
   if (!target) {
-    showToast(active ? "OK when done" : "Nothing left", GREY);
+    showToast("Nothing left", GREY);
     return;
   }
   if (active?.id === target.id) {
-    showToast("Working", GREEN);
+    pause();
     return;
   }
   if (target.done) {
@@ -398,20 +450,22 @@ function start(): void {
   const prevBlock = prev ? find(prev.id) : undefined;
   const was = { start: target.start, end: target.end };
 
+  // The task you were on ends where its work did: pauses are left out of its time.
+  const prevEnd = prev ? prev.started + worked(prev, now) : now;
   // Show it at once; put it back if Notion says no.
-  if (prevBlock) prevBlock.end = now;
+  if (prevBlock) prevBlock.end = prevEnd;
   target.start = now;
   target.end = null;
   setActive({ id: target.id, started: now });
   browsing = null;
   restartClock();
-  showToast("Started", GREEN);
+  showToast("Started", GREEN, false, true);
   undo = { kind: "start", block: target, was, prev };
 
   write(
     async () => {
       // Switching tasks: the one you were on gets its end time, but isn't ticked off.
-      if (prev && prevBlock) await n.update(prevBlock.id, { times: { start: prev.started, end: now } });
+      if (prev && prevBlock) await n.update(prevBlock.id, { times: { start: prev.started, end: prevEnd } });
       await n.update(target.id, { times: { start: now, end: null } });
     },
     () => {
@@ -424,6 +478,16 @@ function start(): void {
       restartClock();
     },
   );
+}
+
+/** Pauses the task being worked on, or ends its pause. Nothing goes to Notion: the pause shows in the end time. */
+function pause(): void {
+  if (!active) return;
+  const now = Date.now();
+  setActive(togglePause(active, now));
+  restartClock();
+  if (active.pausedAt) showToast("Paused", AMBER, false, true);
+  else showToast("Back to it", GREEN, false, true);
 }
 
 function cancelStart(u: Extract<Undo, { kind: "start" }>): void {
@@ -485,19 +549,22 @@ function finish(): void {
   const now = Date.now();
   const wasActive = active?.id === target.id ? active : null;
   const was = { end: target.end };
+  // The end goes where the work ended: start plus the time worked, pauses left out.
+  const spent = wasActive ? worked(wasActive, now) : 0;
+  const end = wasActive ? wasActive.started + spent : now;
   target.done = true;
   if (wasActive) {
-    target.end = now;
+    target.end = end;
     setActive(null);
     restartClock();
   }
   if (browsing !== null) setTimer("browse", stopBrowsing, BROWSE_IDLE_MS);
-  showToast(wasActive ? `Done! ${minutes(now - wasActive.started)}` : "Done!", GREEN, false, true);
+  showToast(wasActive ? `Done! ${minutes(spent)}` : "Done!", GREEN, false, true);
   undo = { kind: "done", block: target, was, active: wasActive };
 
   write(
     () =>
-      n.update(target.id, wasActive ? { times: { start: wasActive.started, end: now }, done: true } : { done: true }),
+      n.update(target.id, wasActive ? { times: { start: wasActive.started, end }, done: true } : { done: true }),
     () => {
       if (wasActive && active !== null) return void refresh();
       target.done = false;

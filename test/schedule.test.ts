@@ -6,6 +6,10 @@ import {
   browseStart,
   daySummary,
   phaseProgress,
+  togglePause,
+  workClock,
+  workOrigin,
+  worked,
   estimateEnd,
   estimateReached,
   minutes,
@@ -141,4 +145,16 @@ test("the day summary adds real time and compares it with the estimates", () => 
   assert.equal(s.estimated, 30 * MIN);
   assert.equal(accuracy(s), 133);
   assert.equal(accuracy(daySummary([], null, at("10:00"))), null);
+});
+
+test("a pause stops the task's clock and is left out of the time worked", () => {
+  let a = { id: "a", started: at("09:00") };
+  a = togglePause(a, at("09:10")); // pause at 10 minutes
+  assert.equal(workClock(a, at("09:30")), at("09:10"));
+  assert.equal(worked(a, at("09:30")), 10 * MIN);
+  a = togglePause(a, at("09:30")); // resume after 20 minutes away
+  assert.equal(workOrigin(a), at("09:20"));
+  assert.equal(worked(a, at("09:45")), 25 * MIN);
+  // The round goes on where it stopped: 25 minutes worked, so the rest starts now.
+  assert.equal(session(workOrigin(a), at("09:45"), 25, 5).phase, "rest");
 });

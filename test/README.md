@@ -31,6 +31,8 @@ to check memory), `/_mock/fail?n=3` (the next requests fail with 503) and `/_moc
 | --- | --- | --- | --- |
 | Nothing yet | `Next: <task>`, `Press Start`, estimate | FREE, between tasks | unchanged |
 | Start | `Started`, then a green work countdown and the estimate left | FOCUS, break at … | start = now, end cleared |
+| Start / Pause while working (after 3 s) | `Paused` pulse, amber count-up, `PAUSE` | PAUSED, since … | unchanged |
+| Start / Pause again | `Back to it`, the round carries on where it stopped | FOCUS | unchanged; at OK the end is start + time worked |
 | Start again within 3 s | `Cancelled`, back to waiting | FREE | start and end as planned |
 | 25 minutes later | amber countdown, `REST`; a chime | BREAK, back at … | unchanged |
 | Past the estimate | red `+12m` | FOCUS | unchanged |

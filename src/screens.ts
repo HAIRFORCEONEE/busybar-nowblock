@@ -12,6 +12,18 @@ export const RED = "#FF5A4AFF";
 export const WHITE = "#FFFFFFFF";
 export const GREY = "#FFFFFF80";
 const BLACK = "#000000FF";
+/** The progress bar's colours: softer than the countdown's, so the digits above stay easy to read. */
+const BAR_WORK = "#FFFFFF59";
+const BAR_REST = "#FFB00073";
+/** The bottom line sits a pixel high, leaving a dark row between it and the progress bar on the last row. */
+const BOTTOM = 7;
+/** The pulse that opens a flash: rounded boxes growing out from the centre. */
+const PULSE = [
+  [12, 4],
+  [30, 8],
+  [50, 12],
+  [66, 16],
+];
 
 /** Short message that briefly replaces the bottom line, e.g. "Done!". */
 export interface Toast {
@@ -19,11 +31,24 @@ export interface Toast {
   color: string;
   /** Fill the whole front screen with the colour for a moment, e.g. when a task is done. */
   flash?: boolean;
+  /** While the flash opens: which step of the pulse growing out from the centre, or null once it fills the screen. */
+  frame?: number | null;
 }
 
 /** Where the day stands, apart from browsing. */
 export type Live =
-  | { kind: "working"; block: Block; started: number; session: Session; estimateEnd: number | null }
+  | {
+      kind: "working";
+      block: Block;
+      /** Origin of the task's own clock (the start, moved later by pauses). */
+      started: number;
+      /** The moment on the task's clock: now, or when the pause began. */
+      now: number;
+      /** When the current pause began, or null. */
+      pausedAt: number | null;
+      session: Session;
+      estimateEnd: number | null;
+    }
   | { kind: "ready"; next: Block }
   | { kind: "clear"; summary: DaySummary } // every task today is done
   | { kind: "empty" }; // no timed tasks today
@@ -63,16 +88,16 @@ function top(text: string, color: string): Element {
 /** Bottom-left: a countdown or count-up that ticks on the bar by itself, no redraws needed. */
 function countdown(to: number, color: string, direction: "time_left" | "time_since" = "time_left"): Element {
   // Its own id: the bar won't turn an element of one type into another, so text and countdown never share one.
-  return { id: "count", type: "countdown", x: 0, y: 8, timestamp: stamp(to), direction, show_hours: "when_non_zero", color };
+  return { id: "count", type: "countdown", x: 0, y: BOTTOM, timestamp: stamp(to), direction, show_hours: "when_non_zero", color };
 }
 
 function left(text: string, color: string): Element {
-  return { id: "left", type: "text", x: 0, y: 8, text, font: "small", color };
+  return { id: "left", type: "text", x: 0, y: BOTTOM, text, font: "small", color };
 }
 
 /** Bottom-right: a small tag such as "45m", "+12m", "REST" or "4/9". */
 function right(text: string, color: string): Element {
-  return { id: "right", type: "text", x: 72, y: 10, align: "top_right", text, font: "tiny", color };
+  return { id: "right", type: "text", x: 72, y: BOTTOM + 2, align: "top_right", text, font: "tiny", color };
 }
 
 /** A thin bar along the bottom edge that fills through the current work round or rest. */
@@ -122,17 +147,21 @@ function front(view: View, o: DrawOptions): Element[] {
   switch (n.kind) {
     case "working": {
       const s = n.session;
+      if (n.pausedAt !== null) {
+        // Paused: the clock stands still; the count-up shows how long you've been away.
+        return [top(n.block.title, GREY), countdown(n.pausedAt, AMBER, "time_since"), right("PAUSE", AMBER), ...bar(phaseProgress(s, n.now), GREY)];
+      }
       if (s.phase === "rest") {
-        return [top(n.block.title, GREY), countdown(s.phaseEnd!, AMBER), right("REST", AMBER), ...bar(phaseProgress(s, o.at), AMBER)];
+        return [top(n.block.title, GREY), countdown(s.phaseEnd!, AMBER), right("REST", AMBER), ...bar(phaseProgress(s, n.now), BAR_REST)];
       }
       // The round's countdown; with rests off, the estimate's, or time since Start without one.
       const clockEl =
         s.phaseEnd !== null
           ? countdown(s.phaseEnd, GREEN)
-          : n.estimateEnd !== null && n.estimateEnd > o.at
+          : n.estimateEnd !== null && n.estimateEnd > n.now
             ? countdown(n.estimateEnd, GREEN)
             : countdown(n.started, n.estimateEnd !== null ? RED : GREEN, "time_since");
-      return [top(n.block.title, WHITE), clockEl, estimateTag(n.estimateEnd, o.at, count), ...bar(phaseProgress(s, o.at), GREEN)];
+      return [top(n.block.title, WHITE), clockEl, estimateTag(n.estimateEnd, n.now, count), ...bar(phaseProgress(s, n.now), BAR_WORK)];
     }
     case "ready": {
       // In demo mode the tag says so, where the estimate would be: the tasks are samples, not the user's.
@@ -175,9 +204,12 @@ function back(view: View, o: DrawOptions): Element[] {
   let rounds = 0;
   if (n.kind === "working") {
     task = n.block.title;
-    if (n.session.phaseEnd !== null) progress = phaseProgress(n.session, o.at);
+    if (n.session.phaseEnd !== null) progress = phaseProgress(n.session, n.now);
     rounds = n.session.rounds;
-    if (n.session.phase === "rest") {
+    if (n.pausedAt !== null) {
+      status = "PAUSED";
+      line = `since ${clock(n.pausedAt, o.hour12, true)}`;
+    } else if (n.session.phase === "rest") {
       status = "BREAK";
       line = `back at ${clock(n.session.phaseEnd!, o.hour12, true)}`;
     } else {
@@ -229,8 +261,14 @@ function back(view: View, o: DrawOptions): Element[] {
 /** All elements for this moment. A toast takes the bottom-left of the front screen. */
 export function elements(view: View, o: DrawOptions): Element[] {
   let f = front(view, o);
-  if (o.toast?.flash) {
-    // The whole front screen lights up, with the message on it in black.
+  if (o.toast?.flash && o.toast.frame !== null && o.toast.frame !== undefined && o.toast.frame < PULSE.length) {
+    // The pulse: a rounded box grows out from the centre, a step per frame.
+    const [w, h] = PULSE[o.toast.frame];
+    f = [
+      { id: "flash", type: "rectangle", x: 36, y: 8, align: "center", width: w, height: h, radius: Math.min(3, h / 2), fill: "solid", fill_colors: [o.toast.color], border_width: 0, z_index: 1 },
+    ];
+  } else if (o.toast?.flash) {
+    // Then the whole front screen lights up, with the message on it in black.
     f = [
       { id: "flash", type: "rectangle", x: 0, y: 0, width: 72, height: 16, fill: "solid", fill_colors: [o.toast.color], border_width: 0, z_index: 1 },
       { id: "flash_t", type: "text", x: 36, y: 8, align: "center", text: o.toast.text, font: "small", color: BLACK, z_index: 2 },
