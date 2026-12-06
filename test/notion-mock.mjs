@@ -11,18 +11,18 @@ const props = {
   Time: { id: "Tm%3Ac", name: "Time", type: "select" },
   Priority: { id: "Pr%3Ad", name: "Priority", type: "select" },
 };
-// Tasks are built relative to a "day" (YYYY-MM-DD, UTC offset -05:00 like Georgia in winter).
+// Tasks are built relative to a "day" (YYYY-MM-DD, UTC offset -05:00 US Eastern in winter).
 let tasks = [];
 function setDay(day, off = "-05:00") {
   const t = (h, m) => `${day}T${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:00.000${off}`;
   tasks = [
-    { id: "p1", name: "\u{1F4E7} Inbox zero + Teams", start: t(8, 0), end: t(8, 30), done: true, time: "⏱️ 30min" },
-    { id: "p2", name: "[MEX] Hydraulics deck: SME comments", start: t(8, 30), end: t(10, 0), done: false, time: "⏱️ 2h" },
-    { id: "p3", name: "3PL course outline review w/ Justin", start: t(10, 0), end: t(11, 0), done: false, time: "⏱️ 1h" },
+    { id: "p1", name: "\u{1F4E7} Clear the inbox", start: t(8, 0), end: t(8, 30), done: true, time: "⏱️ 30min" },
+    { id: "p2", name: "Write the project outline", start: t(8, 30), end: t(10, 0), done: false, time: "⏱️ 2h" },
+    { id: "p3", name: "Review notes with the team", start: t(10, 0), end: t(11, 0), done: false, time: "⏱️ 1h" },
     { id: "p4", name: "Lunch", start: t(12, 0), end: t(12, 30), done: false, time: "⏱️ 30min" },
-    { id: "p5", name: "Post-class survey Power BI fix", start: t(13, 0), end: null, done: false, time: "⏱️ 1h" },
-    { id: "p6", name: "Expense report: Delta receipts", start: t(15, 0), end: t(15, 30), done: false, time: "⏱️ 30min" },
-    { id: "p7", name: "All-day: WGU reading", start: day, end: null, done: false, time: "⏱️ 1h" },
+    { id: "p5", name: "Build the slide deck", start: t(13, 0), end: null, done: false, time: "⏱️ 1h" },
+    { id: "p6", name: "Expense report", start: t(15, 0), end: t(15, 30), done: false, time: "⏱️ 30min" },
+    { id: "p7", name: "All-day: weekly review", start: day, end: null, done: false, time: "⏱️ 1h" },
   ];
 }
 setDay(process.env.DAY || "2026-12-04");
@@ -76,6 +76,8 @@ http.createServer(async (req, res) => {
   if (req.method === "PATCH" && (m = req.url.match(/^\/v1\/pages\/([\w-]+)$/))) {
     const t = tasks.find((x) => x.id === m[1]); if (!t) return send(404, { object: "error", status: 404, code: "object_not_found", message: "no page" });
     const p = JSON.parse(b).properties; if (p.Done) t.done = p.Done.checkbox;
+    if (p.Date) { t.start = p.Date.date.start; t.end = p.Date.date.end; }
+    console.log("PATCH", t.name, JSON.stringify(p));
     return send(200, page(t));
   }
   send(404, { object: "error", status: 404, code: "invalid_request_url", message: "Invalid request URL." });

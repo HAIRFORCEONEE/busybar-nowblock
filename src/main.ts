@@ -1,43 +1,70 @@
-// Now Block: your Notion time blocks on BUSY Bar.
+// Now Block: your Notion tasks on BUSY Bar, with a work timer that logs real start and end times.
 //
-// Front screen: the task you should be on now and a countdown to the end of its block.
-// Back screen: FOCUS or FREE for the people around you.
-//   Scroll wheel   browse today's blocks
-//   OK             mark the shown task done (press again to undo)
-//   Start / Pause  refresh from Notion now
-//   Back           leave browsing, or quit
+// The time blocks in Notion set the order of the day. Start begins the next task: the bar writes the time to
+// Notion and runs work rounds and rests (25 and 5 minutes by default). OK finishes it: the bar writes the end
+// time and ticks it off. Rest counts toward the task's time.
+//
+// Front screen: the task, the round's countdown, and time left on the estimate.
+// Back screen: FOCUS, BREAK or FREE for the people around you.
+//   Scroll wheel        browse today's tasks
+//   Start / Pause       start the next task, or the one you browsed to (press again at once to cancel)
+//   Start / Pause, hold refresh from Notion
+//   OK                  finish the task (press again at once to undo); on a browsed task, tick it off
+//   Back                leave browsing, or quit
 
 import { device } from "@shared/device";
 import manifest from "./appmeta/manifest.json";
 import { isFailure, Notion } from "./notion";
-import { browseStart, dayBounds, progress, whereNow, type Block } from "./schedule";
-import { AMBER, elements, GREEN, GREY, RED, type Toast, type View } from "./screens";
+import {
+  browseStart,
+  dayBounds,
+  estimateEnd,
+  estimateReached,
+  minutes,
+  nextTask,
+  phaseChanged,
+  progress,
+  session,
+  type Active,
+  type Block,
+} from "./schedule";
+import { AMBER, elements, GREEN, GREY, RED, type Live, type Toast, type View } from "./screens";
 import { DEFAULTS, loadSettings, type Settings } from "./settings";
 
 const APP = manifest.id;
 const MINUTE = 60 * 1000;
 /** Browsing returns to the live view after this long without input. */
 const BROWSE_IDLE_MS = 10 * 1000;
-const TOAST_MS = 2500;
+const TOAST_MS = 3000;
 const CHIME = "shared/sounds/calendar_reminder_ends.snd";
+/** Where the task being worked on is kept, so a restart picks it up again. */
+const ACTIVE_KEY = "active";
 
 // ---------- State ----------
 
 let settings: Settings = DEFAULTS;
 let notion: Notion | null = null;
-/** Today's blocks, sorted by start. */
+/** Today's timed tasks, in the day's order. */
 let blocks: Block[] = [];
 let loaded = false;
-/** Day the blocks belong to: its local midnight, Unix ms. */
+/** Day the tasks belong to: its local midnight, Unix ms. */
 let day = 0;
 /** Why the last refresh failed, short enough for the screen; null when it worked. */
 let problem: string | null = null;
+/** The task being worked on, or null. */
+let active: Active | null = null;
 /** Index into blocks while browsing with the wheel, else null. */
 let browsing: number | null = null;
 let toast: Toast | null = null;
-/** Last time the minute tick ran, to find blocks that ended since. */
+/** Last time the clock ran, to notice rests and estimates that came up since. */
 let lastTick = Date.now();
 let stopped = false;
+
+/** What pressing the same button again, while its toast shows, takes back. */
+type Undo =
+  | { kind: "start"; block: Block; was: { start: number; end: number | null }; prev: Active | null }
+  | { kind: "done"; block: Block; was: { end: number | null }; active: Active | null };
+let undo: Undo | null = null;
 
 const timers: Record<"tick" | "refresh" | "browse" | "toast", ReturnType<typeof setTimeout> | undefined> = {
   tick: undefined,
@@ -65,7 +92,50 @@ function clearTimers(): void {
 const report = (err: unknown) =>
   console.error(`${APP}: ${isFailure(err) ? err.detail : err instanceof Error ? err.message : String(err)}`);
 
+// ---------- The task being worked on ----------
+
+function loadActive(): Active | null {
+  try {
+    const raw = localStorage.getItem(ACTIVE_KEY);
+    if (!raw) return null;
+    const a = JSON.parse(raw) as Active;
+    return typeof a.id === "string" && typeof a.started === "number" ? a : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Sets the active task and keeps it on the bar. Writes only on a change: each write rewrites flash. */
+function setActive(a: Active | null): void {
+  if (active === a || (active && a && active.id === a.id && active.started === a.started)) return;
+  active = a;
+  try {
+    if (a) localStorage.setItem(ACTIVE_KEY, JSON.stringify(a));
+    else localStorage.removeItem(ACTIVE_KEY);
+  } catch (err) {
+    report(err);
+  }
+}
+
+const find = (id: string | undefined) => (id === undefined ? undefined : blocks.find((b) => b.id === id));
+
 // ---------- Screen ----------
+
+function live(at: number): Live {
+  const b = active ? find(active.id) : undefined;
+  if (active && b) {
+    return {
+      kind: "working",
+      block: b,
+      started: active.started,
+      session: session(active.started, at, settings.workMinutes, settings.restMinutes),
+      estimateEnd: estimateEnd(active.started, b.estimate),
+    };
+  }
+  const next = nextTask(blocks, null);
+  if (next) return { kind: "ready", next };
+  return blocks.length ? { kind: "clear" } : { kind: "empty" };
+}
 
 function view(at: number): View {
   if (!settings.notion.token || !settings.notion.databaseId) {
@@ -76,12 +146,13 @@ function view(at: number): View {
       ? { mode: "message", title: "Now Block", line: problem, color: RED }
       : { mode: "message", title: "Now Block", line: "Loading...", color: GREY };
   }
-  const now = whereNow(blocks, at);
+  const l = live(at);
   if (browsing !== null && blocks[browsing]) {
-    return { mode: "browse", block: blocks[browsing], index: browsing, total: blocks.length, now };
+    const b = blocks[browsing];
+    return { mode: "browse", block: b, index: browsing, total: blocks.length, active: active?.id === b.id, live: l };
   }
   const p = progress(blocks);
-  return { mode: "live", now, done: p.done, total: p.total };
+  return { mode: "live", live: l, done: p.done, total: p.total };
 }
 
 let drawing = false; // a frame is on its way
@@ -97,12 +168,7 @@ function draw(): void {
     return;
   }
   const at = Date.now();
-  const els = elements(view(at), {
-    at,
-    hour12: settings.hour12,
-    backScreen: settings.backScreen,
-    toast,
-  });
+  const els = elements(view(at), { at, hour12: settings.hour12, backScreen: settings.backScreen, toast });
   const next = JSON.stringify(els);
   if (next === shown) return;
 
@@ -113,7 +179,7 @@ function draw(): void {
 
   void (async () => {
     try {
-      // Elements that are no longer part of the frame (a toast's slot, the back screen when browsing) go first.
+      // Elements that are no longer part of the frame (a toast's slot, a countdown) go first.
       if (gone.length) await device.DisplayClear({ application_name: APP, element_ids: gone });
       await device.DisplayDraw({ application_name: APP, priority: 50, elements: els as never });
       shown = next;
@@ -127,11 +193,13 @@ function draw(): void {
   })();
 }
 
-function showToast(text: string, color: string): void {
+function showToast(text: string, color: string, keepUndo = false): void {
   toast = { text, color };
+  if (!keepUndo) undo = null;
   draw();
   setTimer("toast", () => {
     toast = null;
+    undo = null;
     draw();
   }, TOAST_MS);
 }
@@ -145,10 +213,16 @@ function chime(): void {
 
 let failures = 0;
 let refreshing = false;
+/** Writes to Notion still on their way. A refresh waits for them, so it can't bring back what they change. */
+let writes = 0;
 
 async function refresh(): Promise<void> {
   // One request at a time: a refresh asked for while one runs is covered by it.
   if (!notion || stopped || refreshing) return;
+  if (writes > 0) {
+    setTimer("refresh", () => void refresh(), 3000);
+    return;
+  }
   refreshing = true;
   const now = Date.now();
   const { from, to } = dayBounds(now);
@@ -165,6 +239,11 @@ async function refresh(): Promise<void> {
       const i = blocks.findIndex((b) => b.id === browsed);
       browsing = i >= 0 ? i : null;
     }
+    // A task finished or removed in Notion stops being worked on.
+    if (active) {
+      const b = find(active.id);
+      if (!b || b.done) setActive(null);
+    }
     setTimer("refresh", () => void refresh(), settings.refreshMinutes * MINUTE);
   } catch (err) {
     report(err);
@@ -174,73 +253,237 @@ async function refresh(): Promise<void> {
     const wait = Math.min(Math.pow(2, failures - 1), settings.refreshMinutes) * MINUTE;
     setTimer("refresh", () => void refresh(), wait);
     // With data already on screen, keep showing it and say so briefly.
-    if (loaded) showToast(problem, RED);
+    if (loaded) showToast(problem, RED, true);
   } finally {
     refreshing = false;
   }
   draw();
 }
 
+/** Runs Notion writes one after another, in the order they were asked for. */
+let queue: Promise<void> = Promise.resolve();
+
+function write(job: () => Promise<void>, onFail: () => void): void {
+  writes++;
+  queue = queue
+    .then(job)
+    .catch((err) => {
+      report(err);
+      onFail();
+      showToast(isFailure(err) ? err.short : "Not saved", RED);
+    })
+    .then(() => {
+      writes--;
+    });
+}
+
 // ---------- Clock ----------
 
-/** Runs on every minute: chimes for blocks that just ended, rolls over at midnight, and redraws. */
+/** Runs on every minute and at every rest and estimate: chimes for what came up, rolls over at midnight, redraws. */
 function tick(): void {
   const now = Date.now();
-  for (const b of blocks) {
-    if (!b.done && b.end > lastTick && b.end <= now) {
+  if (active) {
+    const b = find(active.id);
+    const est = b ? estimateEnd(active.started, b.estimate) : null;
+    if (
+      phaseChanged(active.started, lastTick, now, settings.workMinutes, settings.restMinutes) ||
+      estimateReached(lastTick, now, est)
+    ) {
       chime();
-      break;
     }
   }
   lastTick = now;
   if (loaded && dayBounds(now).from !== day) void refresh();
   draw();
-  // The next whole minute: Notion times are whole minutes, so nothing changes in between.
-  setTimer("tick", tick, MINUTE - (now % MINUTE) + 50);
+  setTimer("tick", tick, untilNextTick(now));
 }
 
-// ---------- Input ----------
-
-/** The task just ticked off, while its "Done!" is on screen: OK again undoes it. */
-let justToggled: Block | null = null;
-
-/** The task OK acts on: the one being browsed, the one just ticked off, else the one on now or running over. */
-function target(): Block | null {
-  if (browsing !== null) return blocks[browsing] ?? null;
-  if (justToggled && toast) return justToggled;
-  const n = whereNow(blocks, Date.now());
-  return n.kind === "focus" || n.kind === "over" ? n.block : null;
+/** Time to the next whole minute, or to the next rest or estimate if one comes sooner. */
+function untilNextTick(now: number): number {
+  let next = now + MINUTE - (now % MINUTE);
+  if (active) {
+    const s = session(active.started, now, settings.workMinutes, settings.restMinutes);
+    if (s.phaseEnd !== null && s.phaseEnd > now) next = Math.min(next, s.phaseEnd);
+    const b = find(active.id);
+    const est = b ? estimateEnd(active.started, b.estimate) : null;
+    if (est !== null && est > now) next = Math.min(next, est);
+  }
+  return next - now + 50;
 }
 
-async function toggleDone(): Promise<void> {
-  const b = target();
-  if (!notion || !b) {
-    showToast("Nothing on", GREY);
+/** Re-aims the clock after the active task changes. */
+function restartClock(): void {
+  lastTick = Date.now();
+  setTimer("tick", tick, untilNextTick(lastTick));
+}
+
+// ---------- Actions ----------
+
+/** Start / Pause: start the next task, or the browsed one. Pressed again while "Started" shows, cancels it. */
+function start(): void {
+  if (!notion || !loaded) return;
+  if (undo?.kind === "start" && toast) {
+    cancelStart(undo);
     return;
   }
-  const done = !b.done;
-  if (!done && !notion.canUndo()) {
+  const n = notion;
+  const target = browsing !== null ? blocks[browsing] : active ? null : nextTask(blocks, null);
+  if (!target) {
+    showToast(active ? "OK when done" : "Nothing left", GREY);
+    return;
+  }
+  if (active?.id === target.id) {
+    showToast("Working", GREEN);
+    return;
+  }
+  if (target.done) {
     showToast("Already done", GREY);
     return;
   }
+
+  const now = Date.now();
+  const prev = active;
+  const prevBlock = prev ? find(prev.id) : undefined;
+  const was = { start: target.start, end: target.end };
+
   // Show it at once; put it back if Notion says no.
-  b.done = done;
-  showToast(done ? "Done!" : "Undone", done ? GREEN : AMBER);
-  justToggled = done ? b : null;
-  try {
-    await notion.setDone(b.id, done);
-  } catch (err) {
-    report(err);
-    b.done = !done;
-    showToast(isFailure(err) ? err.short : "Failed", RED);
+  if (prevBlock) prevBlock.end = now;
+  target.start = now;
+  target.end = null;
+  setActive({ id: target.id, started: now });
+  browsing = null;
+  restartClock();
+  showToast("Started", GREEN);
+  undo = { kind: "start", block: target, was, prev };
+
+  write(
+    async () => {
+      // Switching tasks: the one you were on gets its end time, but isn't ticked off.
+      if (prev && prevBlock) await n.update(prevBlock.id, { times: { start: prev.started, end: now } });
+      await n.update(target.id, { times: { start: now, end: null } });
+    },
+    () => {
+      target.start = was.start;
+      target.end = was.end;
+      if (prevBlock) prevBlock.end = null;
+      setActive(prev);
+      restartClock();
+    },
+  );
+}
+
+function cancelStart(u: Extract<Undo, { kind: "start" }>): void {
+  const n = notion!;
+  const b = u.block;
+  const startedAt = b.start;
+  const prevBlock = u.prev ? find(u.prev.id) : undefined;
+  b.start = u.was.start;
+  b.end = u.was.end;
+  if (prevBlock) prevBlock.end = null;
+  setActive(u.prev);
+  restartClock();
+  showToast("Cancelled", AMBER);
+  write(
+    async () => {
+      await n.update(b.id, { times: { start: u.was.start, end: u.was.end } });
+      if (u.prev && prevBlock) await n.update(prevBlock.id, { times: { start: u.prev.started, end: null } });
+    },
+    () => {
+      b.start = startedAt;
+      b.end = null;
+      setActive({ id: b.id, started: startedAt });
+      restartClock();
+    },
+  );
+}
+
+/** OK: finish the active task, or tick off the browsed one. Pressed again while "Done!" shows, undoes it. */
+function finish(): void {
+  if (!notion || !loaded) return;
+  if (undo?.kind === "done" && toast) {
+    undoDone(undo);
+    return;
   }
+  const n = notion;
+  const target = browsing !== null ? blocks[browsing] : active ? find(active.id) : undefined;
+  if (!target) {
+    showToast(loaded && nextTask(blocks, null) ? "Start first" : "Nothing on", GREY);
+    return;
+  }
+
+  // A browsed task that's already done: OK unticks it (checkboxes only). Its times stay as they are.
+  if (target.done) {
+    if (!n.canUndo()) {
+      showToast("Already done", GREY);
+      return;
+    }
+    target.done = false;
+    showToast("Undone", AMBER);
+    write(() => n.update(target.id, { done: false }), () => (target.done = true));
+    return;
+  }
+
+  const now = Date.now();
+  const wasActive = active?.id === target.id ? active : null;
+  const was = { end: target.end };
+  target.done = true;
+  if (wasActive) {
+    target.end = now;
+    setActive(null);
+    restartClock();
+  }
+  if (browsing !== null) setTimer("browse", stopBrowsing, BROWSE_IDLE_MS);
+  showToast(wasActive ? `Done! ${minutes(now - wasActive.started)}` : "Done!", GREEN);
+  undo = { kind: "done", block: target, was, active: wasActive };
+
+  write(
+    () =>
+      n.update(target.id, wasActive ? { times: { start: wasActive.started, end: now }, done: true } : { done: true }),
+    () => {
+      target.done = false;
+      target.end = was.end;
+      if (wasActive) {
+        setActive(wasActive);
+        restartClock();
+      }
+    },
+  );
+}
+
+function undoDone(u: Extract<Undo, { kind: "done" }>): void {
+  const n = notion!;
+  if (!n.canUndo()) {
+    showToast("Can't undo", GREY);
+    return;
+  }
+  const b = u.block;
+  const endedAt = b.end;
+  b.done = false;
+  b.end = u.was.end;
+  // A task that was being worked on goes back to being worked on, with its clock where it was.
+  if (u.active) {
+    setActive(u.active);
+    restartClock();
+  }
+  showToast("Undone", AMBER);
+  write(
+    () => n.update(b.id, u.active ? { times: { start: u.active.started, end: null }, done: false } : { done: false }),
+    () => {
+      b.done = true;
+      b.end = endedAt;
+      if (u.active) {
+        setActive(null);
+        restartClock();
+      }
+    },
+  );
 }
 
 function browse(delta: number): void {
   if (!loaded || blocks.length === 0) return;
   browsing =
     browsing === null
-      ? browseStart(blocks, Date.now())
+      ? browseStart(blocks, active?.id ?? null)
       : Math.max(0, Math.min(blocks.length - 1, browsing + delta));
   draw();
   setTimer("browse", stopBrowsing, BROWSE_IDLE_MS);
@@ -254,6 +497,7 @@ function stopBrowsing(): void {
 // ---------- App ----------
 
 function main(): void {
+  active = loadActive();
   draw();
 
   const quit = () => {
@@ -269,14 +513,17 @@ function main(): void {
       browse(event.delta);
       return;
     }
-    if (event.action !== "short") return;
-    if (event.key === "ok") {
-      if (browsing !== null) setTimer("browse", stopBrowsing, BROWSE_IDLE_MS);
-      void toggleDone();
-    } else if (event.key === "start") {
+    if (event.key === "start" && event.action === "long") {
       if (!notion) return;
       showToast("Refreshing", GREY);
       void refresh();
+      return;
+    }
+    if (event.action !== "short") return;
+    if (event.key === "ok") {
+      finish();
+    } else if (event.key === "start") {
+      start();
     } else if (event.key === "back") {
       if (browsing !== null) {
         if (timers.browse !== undefined) clearTimeout(timers.browse);

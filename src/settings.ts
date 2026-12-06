@@ -10,6 +10,9 @@ const SETTINGS_VERSION = 1;
 
 export interface Settings {
   notion: NotionConfig;
+  /** Work round and rest lengths, minutes. Rest 0: no rests. */
+  workMinutes: number;
+  restMinutes: number;
   refreshMinutes: number;
   hour12: boolean;
   backScreen: "status" | "task" | "off";
@@ -18,6 +21,8 @@ export interface Settings {
 
 export const DEFAULTS: Settings = {
   notion: { token: "", databaseId: "", dateProp: "Date", doneProp: "Done", estimateProp: "", doneValue: "Done" },
+  workMinutes: 25,
+  restMinutes: 5,
   refreshMinutes: 5,
   hour12: true,
   backScreen: "status",
@@ -25,6 +30,9 @@ export const DEFAULTS: Settings = {
 };
 
 const str = (v: unknown, fallback: string) => (typeof v === "string" ? v.replace(/^\s+|\s+$/g, "") : fallback);
+
+const int = (v: unknown, fallback: number, min: number, max: number) =>
+  typeof v === "number" && isFinite(v) ? Math.max(min, Math.min(max, Math.round(v))) : fallback;
 
 export async function loadSettings(appId: string): Promise<Settings> {
   const { version, values } = await device.AppsSettingsGet({ app_id: appId });
@@ -40,6 +48,8 @@ export async function loadSettings(appId: string): Promise<Settings> {
       estimateProp: str(v.estimate_property, ""),
       doneValue: str(v.done_value, d.notion.doneValue) || d.notion.doneValue,
     },
+    workMinutes: int(v.work_minutes, d.workMinutes, 5, 90),
+    restMinutes: int(v.rest_minutes, d.restMinutes, 0, 30),
     refreshMinutes: typeof v.refresh_minutes === "number" ? v.refresh_minutes : d.refreshMinutes,
     hour12: v.time_format !== "24h",
     backScreen: v.back_screen === "task" || v.back_screen === "off" ? v.back_screen : "status",

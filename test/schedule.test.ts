@@ -1,28 +1,34 @@
-// Tests for the schedule logic, run on a computer: npm test
+// Tests for the schedule and timer logic, run on a computer: npm test
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   browseStart,
+  estimateEnd,
+  estimateReached,
+  minutes,
+  nextTask,
   parseEstimate,
+  phaseChanged,
   progress,
+  session,
   toBlock,
-  whereNow,
   type Block,
 } from "../src/schedule.ts";
 
 const DAY = "2026-12-04";
 const at = (hhmm: string) => Date.parse(`${DAY}T${hhmm}:00.000-05:00`);
 const iso = (hhmm: string) => `${DAY}T${hhmm}:00.000-05:00`;
+const MIN = 60 * 1000;
 
-function block(id: string, from: string, to: string, done = false): Block {
-  return { id, title: id, start: at(from), end: at(to), done };
+function block(id: string, from: string, done = false, estimate: number | null = 30): Block {
+  return { id, title: id, start: at(from), end: null, estimate, done };
 }
 
 const day = [
-  block("email", "08:00", "08:30", true),
-  block("deck", "08:30", "10:00"),
-  block("review", "10:00", "11:00"),
-  block("lunch", "12:00", "12:30"),
+  block("email", "08:00", true),
+  block("deck", "08:30"),
+  block("review", "10:00"),
+  block("lunch", "12:00"),
 ];
 
 test("estimates read from numbers and labels", () => {
@@ -35,15 +41,15 @@ test("estimates read from numbers and labels", () => {
   assert.equal(parseEstimate(null), null);
 });
 
-test("all-day dates are not time blocks", () => {
+test("all-day dates are not tasks for the timer", () => {
   assert.equal(toBlock("a", "A", false, DAY, null, 30), null);
   assert.equal(toBlock("a", "A", false, null, null, 30), null);
 });
 
-test("a block without an end lasts its estimate, else 30 minutes", () => {
-  assert.equal(toBlock("a", "A", false, iso("13:00"), null, 60)!.end, at("14:00"));
-  assert.equal(toBlock("a", "A", false, iso("13:00"), null, null)!.end, at("13:30"));
+test("a task keeps its end only when it is after the start", () => {
   assert.equal(toBlock("a", "A", false, iso("13:00"), iso("13:45"), 60)!.end, at("13:45"));
+  assert.equal(toBlock("a", "A", false, iso("13:00"), null, 60)!.end, null);
+  assert.equal(toBlock("a", "A", false, iso("13:00"), iso("12:00"), 60)!.end, null);
 });
 
 test("UTC and offset times are the same moment", () => {
@@ -52,50 +58,57 @@ test("UTC and offset times are the same moment", () => {
   assert.equal(a.start, b.start);
 });
 
-test("inside an undone block: focus on it", () => {
-  const n = whereNow(day, at("09:15"));
-  assert.equal(n.kind, "focus");
-  assert.equal(n.kind === "focus" && n.block.id, "deck");
+test("next task: first undone one in the day's order, whatever the clock says", () => {
+  assert.equal(nextTask(day, null)!.id, "deck");
+  // The plan said 8:30, but it's not done yet: still next, even at noon.
+  assert.equal(nextTask(day, null)!.id, "deck");
+  assert.equal(nextTask(day, "deck")!.id, "review");
+  assert.equal(nextTask(day.map((b) => ({ ...b, done: true })), null), null);
 });
 
-test("a done block is skipped", () => {
-  // 08:10 is inside "email", but it's done, so the screen points at what's next.
-  const n = whereNow(day, at("08:10"));
-  assert.equal(n.kind, "free");
-  assert.equal(n.kind === "free" && n.next.id, "deck");
-});
-
-test("after an undone block ends, it is running over until the next one starts", () => {
-  const n = whereNow(day, at("11:20"));
-  assert.equal(n.kind, "over");
-  assert.equal(n.kind === "over" && n.block.id, "review");
-  assert.equal(n.kind === "over" && n.next?.id, "lunch");
-});
-
-test("running over stops after an hour", () => {
-  const n = whereNow(day, at("12:45"));
-  assert.equal(n.kind, "over"); // lunch ended 12:30
-  const later = whereNow(day, at("13:31"));
-  assert.equal(later.kind, "clear");
-});
-
-test("between blocks with nothing overdue: free until the next", () => {
-  const tidy = day.map((b) => ({ ...b, done: b.id !== "lunch" }));
-  const n = whereNow(tidy, at("11:20"));
-  assert.equal(n.kind, "free");
-  assert.equal(n.kind === "free" && n.next.id, "lunch");
-});
-
-test("no blocks at all", () => {
-  assert.equal(whereNow([], at("09:00")).kind, "empty");
-});
-
-test("progress counts done blocks", () => {
+test("progress counts done tasks", () => {
   assert.deepEqual(progress(day), { done: 1, total: 4 });
 });
 
-test("browsing starts at the block on now, or the next one", () => {
-  assert.equal(browseStart(day, at("09:15")), 1);
-  assert.equal(browseStart(day, at("11:20")), 3);
-  assert.equal(browseStart(day, at("18:00")), 3);
+test("a session alternates 25 minutes of work and 5 of rest", () => {
+  const s = at("09:03");
+  assert.deepEqual(session(s, at("09:03"), 25, 5), { phase: "work", phaseEnd: at("09:28") });
+  assert.deepEqual(session(s, at("09:27"), 25, 5), { phase: "work", phaseEnd: at("09:28") });
+  assert.deepEqual(session(s, at("09:28"), 25, 5), { phase: "rest", phaseEnd: at("09:33") });
+  assert.deepEqual(session(s, at("09:33"), 25, 5), { phase: "work", phaseEnd: at("09:58") });
+  assert.deepEqual(session(s, at("10:00"), 25, 5), { phase: "rest", phaseEnd: at("10:03") });
+});
+
+test("with rests off, work goes on with no rounds", () => {
+  assert.deepEqual(session(at("09:00"), at("11:00"), 25, 0), { phase: "work", phaseEnd: null });
+});
+
+test("phase changes are noticed between two ticks", () => {
+  const s = at("09:00");
+  assert.equal(phaseChanged(s, at("09:24"), at("09:25"), 25, 5), true); // work to rest
+  assert.equal(phaseChanged(s, at("09:25"), at("09:29"), 25, 5), false);
+  assert.equal(phaseChanged(s, at("09:29"), at("09:30"), 25, 5), true); // rest to work
+  assert.equal(phaseChanged(s, at("09:29"), at("09:30"), 25, 0), false);
+});
+
+test("the estimate counts from the real start", () => {
+  const end = estimateEnd(at("09:03"), 60);
+  assert.equal(end, at("10:03"));
+  assert.equal(estimateReached(at("10:02"), at("10:03"), end), true);
+  assert.equal(estimateReached(at("10:03"), at("10:04"), end), false);
+  assert.equal(estimateEnd(at("09:03"), null), null);
+});
+
+test("minutes fit the tiny font", () => {
+  assert.equal(minutes(45 * MIN), "45m");
+  assert.equal(minutes(44 * MIN + 1), "45m");
+  assert.equal(minutes(65 * MIN), "1h05");
+  assert.equal(minutes(120 * MIN), "2h");
+  assert.equal(minutes(-5), "0m");
+});
+
+test("browsing starts at the active task, else the next undone one", () => {
+  assert.equal(browseStart(day, "review"), 2);
+  assert.equal(browseStart(day, null), 1);
+  assert.equal(browseStart([], null), 0);
 });

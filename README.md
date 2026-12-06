@@ -1,45 +1,60 @@
 # Now Block
 
-Your Notion time blocks, live on BUSY Bar.
+Your Notion tasks on BUSY Bar, with a focus timer that logs real start and end times.
 
-If you plan your day in Notion by giving each task a start and end time, Now Block puts that plan on your desk:
-the task you should be on right now, how long is left in its block, and what's next. Tick a task off with one press
-and it's ticked off in Notion. The back screen tells the people around you whether you're in FOCUS or FREE.
+Put your day in order in Notion by giving each task a time block. Now Block shows the first task that isn't done.
+Press **Start** and it writes the real start time to Notion and runs a focus timer: 25 minutes of work, 5 of rest,
+round after round. Press **OK** when you finish: it writes the end time and ticks the task off. The back screen tells
+the people around you whether you're in FOCUS, on a BREAK, or FREE.
 
-![Focus](screenshots/front-1.png) ![Between blocks](screenshots/front-2.png) ![Running over](screenshots/front-4.png)
+![Working](screenshots/front-1.png) ![Resting](screenshots/front-2.png) ![Next up](screenshots/front-3.png) ![Over the estimate](screenshots/front-4.png)
 
-## What you see
+## How it works
+
+- **The time blocks set the order.** The next task is the first one today that isn't done, whatever the clock says.
+  A task planned for 9:00 that isn't done is still next at 11:00. Nothing runs until you press Start.
+- **Start writes the real start time** to the task's date and clears its planned end. A focus timer begins: work rounds
+  and rests (25 and 5 minutes by default, set in the settings; rest 0 turns rests off). A chime marks each change.
+- **The estimate counts from the real start.** Beside the timer, the time left on the task's estimate, e.g. `1h40`.
+  Past it, a red `+12m`. Nothing stops: the estimate is only there to measure against.
+- **OK writes the real end time** and ticks the task off. Rest counts toward the task's time. With real start and end
+  times, Notion formulas such as *actual time* or *estimate accuracy* show what happened, not the plan.
+- **Switching tasks:** scroll to another task and press Start. The one you were on gets its end time but isn't ticked
+  off, so it stays in the list.
+- **The bar remembers** the task you're on. After a restart the timer carries on where it was.
 
 **Front screen**
 
-- **In a block:** the task name, a countdown to the end of the block, and how many of today's blocks are done.
-  The countdown turns amber in the last 5 minutes.
-- **Block over, task not done:** the name turns amber and a red timer counts how far you've run over, so you
-  notice when a task takes longer than planned. A chime plays when the block ends.
-- **Between blocks:** the next task, a countdown to its start, and its start time.
-- **Nothing left today:** "All done today", or "No more blocks" with how many got done.
+| Situation | Shows |
+| --- | --- |
+| Waiting | `Next: <task>`, `Press Start`, its estimate |
+| Working | task name, green countdown to the next rest, time left on the estimate |
+| Resting | task name in grey, amber countdown to back to work, `REST` |
+| Over the estimate | as working, with a red `+12m` |
+| All done | `All done today` |
 
 **Back screen**
 
-- **FOCUS** · *until 10:00 AM* while you're in a block, **FREE** · *next at 12:00 PM* between blocks.
+- **FOCUS** · *break at 9:28 AM* while you work, **BREAK** · *back at 9:33 AM* while you rest, **FREE** between tasks.
 - Optionally the task name too, or nothing at all (see Settings).
 
 ## Controls
 
 | Control | What it does |
 | --- | --- |
-| Scroll wheel | Browse today's blocks. Returns to now after 10 seconds. |
-| OK | Mark the task on screen done. Press again to undo (checkbox properties). |
-| Start / Pause | Refresh from Notion now. |
+| Start / Pause | Start the next task, or the one you scrolled to. Press again at once to cancel. |
+| OK | Finish the task you're on. Press again at once to undo. On a task you scrolled to: tick it off, or untick it. |
+| Scroll wheel | Browse today's tasks. Returns to now after 10 seconds. |
+| Hold Start / Pause | Refresh from Notion now. |
 | Back | Stop browsing, or quit. |
 
 ## Set up
 
-1. **Create a Notion integration.** Go to [notion.so/profile/integrations](https://www.notion.so/profile/integrations),
-   choose **New integration**, type **Internal**, and give it **Read content** and **Update content**.
-   Copy its **Internal integration secret**.
-2. **Share your tasks database with it.** Open the database in Notion, then **•••** → **Connections** → add the
-   integration.
+1. **Create a Notion connection.** In Notion, open **Developer tools** → **Developer connections** → **New connection**
+   (or go to [notion.so/profile/integrations](https://www.notion.so/profile/integrations)). Choose **API token**
+   (internal), give it **Read content** and **Update content** only, and copy its token.
+2. **Give it your tasks database, and nothing else.** In the connection's **Content access** tab, add the database.
+   Or open the database in Notion, then **•••** → **Connections** → add it.
 3. **Fill in the settings** on BUSY Bar (**Apps → Now Block → Setup**) or, easier for long text, in the bar's web
    interface (**Apps** tab):
    - **Notion token:** the secret from step 1.
@@ -51,26 +66,28 @@ Your database needs:
 
 | Property | Type | Used for |
 | --- | --- | --- |
-| Date (any name) | Date, with **Include time** and an **End date** | Each task's time block |
+| Date (any name) | Date, with **Include time** | The order of the day; the real start and end times are written here |
 | Done (any name) | Checkbox, Status or Select | Ticking tasks off |
-| Estimate (optional) | Number (minutes), Select, Text or Formula, e.g. `30min`, `1h` | Block length when a task has a start time but no end |
+| Estimate (optional) | Number (minutes), Select, Text or Formula, e.g. `30min`, `1h` | Time left, counted from the real start |
 
-Tasks with a date but no time (all-day) aren't shown: they have no block.
+Tasks with a date but no time (all-day) aren't shown: they have no place in the order.
 
 ## Settings
 
 | Setting | Default | |
 | --- | --- | --- |
-| Notion token | | Internal integration secret. Stored on the bar, shown masked. |
+| Notion token | | The connection's API token. Stored on the bar, shown masked. |
 | Tasks database | | Link or ID. |
 | Date property | `Date` | |
 | Done property | `Done` | |
 | Done option | `Done` | For a Status or Select Done property: the option that means done. |
 | Estimate property | | Optional. |
-| Refresh, minutes | 5 | How often to read Notion. Start / Pause refreshes at once. |
+| Work round, minutes | 25 | Focus time before each rest. |
+| Rest, minutes | 5 | 0 turns rests off. Rest counts toward the task's time. |
+| Refresh, minutes | 5 | How often to read Notion. Hold Start / Pause to refresh at once. |
 | Time format | 12-hour | |
 | Back screen | Focus or free | Or *Status and task name*, or *Nothing*. |
-| Chime at block end | On | |
+| Chime at rests and estimates | On | |
 
 ## Messages
 
@@ -78,15 +95,17 @@ Tasks with a date but no time (all-day) aren't shown: they have no block.
 | --- | --- |
 | Open Setup | Add the token and database in the settings. |
 | Check token | Notion didn't accept the token. Copy the secret again. |
-| Share DB | Notion can't find the database: share it with the integration (step 2), or check the link. |
+| Share DB | Notion can't find the database: give the connection access to it (step 2), or check the link. |
 | Date prop? / Done prop? | No property with that name and type. Check the names in the settings, including capitals. |
 | Offline | BUSY Bar can't reach Notion. Check its Wi-Fi. |
 | Notion 5xx, Busy, wait | Notion had a problem. The app tries again in 1, 2, 4… minutes, keeping what's on screen. |
+| Not saved | A start, finish or undo didn't reach Notion. The bar went back to how it was: press the button again. |
 
 ## Privacy
 
 The token stays on your BUSY Bar, in the app's settings. The app talks only to `api.notion.com`, and reads only the
-name, date, done and estimate properties of today's tasks.
+name, date, done and estimate properties of today's tasks. It writes only the date and done properties.
+The task you're working on is kept on the bar (its Notion id and start time) so a restart can pick it up.
 
 ## Development
 
@@ -104,9 +123,9 @@ account, see [test/README.md](test/README.md).
 
 | File | |
 | --- | --- |
-| `src/main.ts` | Entry point: state, timers, buttons, drawing |
+| `src/main.ts` | Entry point: state, the timer, buttons, Notion writes, drawing |
 | `src/notion.ts` | Notion API client |
-| `src/schedule.ts` | What's on now, what's next, progress — pure functions, tested in `test/` |
+| `src/schedule.ts` | The next task, work and rest rounds, estimates — pure functions, tested in `test/` |
 | `src/screens.ts` | Display elements for the front and back screens |
 | `src/settings.ts`, `src/appmeta/settings.json` | Settings |
 | `src/text.ts` | ASCII clean-up and time formatting |

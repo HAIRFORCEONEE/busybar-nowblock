@@ -1,5 +1,8 @@
-// The day's plan: which block is on now, what comes next, how far through the day you are.
-// Pure functions with no device calls, so they can be tested on a computer (see test/).
+// The day's tasks and the work timer: which task is next, where a focus session stands, how far through the
+// estimate you are. Pure functions with no device calls, so they can be tested on a computer (see test/).
+//
+// The time blocks in Notion set the order of the day. The real times come from the bar: Start writes when you
+// began a task, OK writes when you finished it.
 
 /** One task with a time block, as the app needs it. */
 export interface Block {
@@ -7,26 +10,28 @@ export interface Block {
   id: string;
   /** Task name, already cleaned to printable ASCII. */
   title: string;
-  /** Block start, Unix ms. */
+  /** Block start, Unix ms. Once a task is started from the bar, the moment it was started. */
   start: number;
-  /** Block end, Unix ms. */
-  end: number;
+  /** Block end, Unix ms, or null when the task has a start time only. */
+  end: number | null;
+  /** Estimated minutes, or null when there is no estimate. */
+  estimate: number | null;
   done: boolean;
 }
 
-/** What the screen shows at a given moment. */
-export type Now =
-  | { kind: "focus"; block: Block } // inside a block that isn't done
-  | { kind: "over"; block: Block; next?: Block } // a block ended a little ago and isn't done
-  | { kind: "free"; next: Block } // between blocks, something is still coming
-  | { kind: "clear" } // every block today is done or past
-  | { kind: "empty" }; // no time blocks today
+/** The task being worked on, as kept on the bar between launches. */
+export interface Active {
+  id: string;
+  /** When Start was pressed, Unix ms. */
+  started: number;
+}
 
-/** A finished block counts as running over for this long after its end, unless the next block starts first. */
-export const OVERRUN_WINDOW_MS = 60 * 60 * 1000;
-
-/** Block length when a task has a start but no end and no estimate. */
-export const DEFAULT_BLOCK_MIN = 30;
+/** Where a work session stands. */
+export interface Session {
+  phase: "work" | "rest";
+  /** When the current phase ends, Unix ms; null when rests are off and work goes on until the task is done. */
+  phaseEnd: number | null;
+}
 
 const MINUTE = 60 * 1000;
 
@@ -43,66 +48,82 @@ export function parseEstimate(value: unknown): number | null {
   return m[2].charAt(0).toLowerCase() === "h" ? n * 60 : n;
 }
 
-/**
- * Builds a block from a Notion date range. Returns null for all-day dates (no time of day) and anything unreadable.
- * Without an end, the block lasts the estimate, or DEFAULT_BLOCK_MIN.
- */
+/** Builds a task from a Notion date. Returns null for all-day dates (no time of day) and anything unreadable. */
 export function toBlock(
   id: string,
   title: string,
   done: boolean,
   start: string | null | undefined,
   end: string | null | undefined,
-  estimateMin: number | null,
+  estimate: number | null,
 ): Block | null {
   // "2026-12-04" is an all-day date; time blocks always carry a "T".
   if (!start || start.indexOf("T") < 0) return null;
   const s = Date.parse(start);
   if (!isFinite(s)) return null;
-  let e = end ? Date.parse(end) : NaN;
-  if (!isFinite(e) || e <= s) e = s + (estimateMin ?? DEFAULT_BLOCK_MIN) * MINUTE;
-  return { id, title, start: s, end: e, done };
+  const e = end ? Date.parse(end) : NaN;
+  return { id, title, start: s, end: isFinite(e) && e > s ? e : null, estimate, done };
 }
 
-/** Sorts blocks by start, then end, in place, and returns them. */
+/** Sorts tasks by start, then end, in place, and returns them. */
 export function sortBlocks(blocks: Block[]): Block[] {
-  return blocks.sort((a, b) => a.start - b.start || a.end - b.end);
+  return blocks.sort((a, b) => a.start - b.start || (a.end ?? a.start) - (b.end ?? b.start));
 }
 
-/** Where the day stands at `now`. `blocks` must be sorted. */
-export function whereNow(blocks: Block[], now: number): Now {
-  if (blocks.length === 0) return { kind: "empty" };
-
-  let next: Block | undefined;
-  for (const b of blocks) {
-    if (b.done) continue;
-    if (b.start <= now && now < b.end) return { kind: "focus", block: b };
-    if (b.start > now && !next) next = b;
-  }
-
-  // Nothing on right now: the most recent block that ended undone is running over,
-  // for a while, as long as the next block hasn't started.
-  let over: Block | undefined;
-  for (const b of blocks) {
-    if (!b.done && b.end <= now && now - b.end < OVERRUN_WINDOW_MS && (!over || b.end >= over.end)) over = b;
-  }
-  if (over) return { kind: "over", block: over, next };
-
-  if (next) return { kind: "free", next };
-  return { kind: "clear" };
+/** The next task to start: the first one in the day's order that isn't done and isn't the active one. */
+export function nextTask(blocks: Block[], activeId: string | null): Block | null {
+  for (const b of blocks) if (!b.done && b.id !== activeId) return b;
+  return null;
 }
 
-/** How many of today's blocks are done. */
+/** How many of today's tasks are done. */
 export function progress(blocks: Block[]): { done: number; total: number } {
   let done = 0;
   for (const b of blocks) if (b.done) done++;
   return { done, total: blocks.length };
 }
 
-/** Index of the block to show first when browsing with the wheel: the current one, else the next, else the last. */
-export function browseStart(blocks: Block[], now: number): number {
-  for (let i = 0; i < blocks.length; i++) if (blocks[i].end > now) return i;
-  return Math.max(0, blocks.length - 1);
+/**
+ * Where a session started at `started` stands at `now`: work rounds of `workMin` and rests of `restMin`, repeating.
+ * With `restMin` 0 there are no rests and no rounds.
+ */
+export function session(started: number, now: number, workMin: number, restMin: number): Session {
+  if (restMin <= 0 || workMin <= 0) return { phase: "work", phaseEnd: null };
+  const work = workMin * MINUTE;
+  const cycle = work + restMin * MINUTE;
+  const elapsed = Math.max(0, now - started);
+  const round = Math.floor(elapsed / cycle);
+  const roundStart = started + round * cycle;
+  return elapsed - round * cycle < work
+    ? { phase: "work", phaseEnd: roundStart + work }
+    : { phase: "rest", phaseEnd: roundStart + cycle };
+}
+
+/** When the estimate runs out for a task started at `started`, or null without an estimate. */
+export function estimateEnd(started: number, estimate: number | null): number | null {
+  return estimate === null ? null : started + estimate * MINUTE;
+}
+
+/**
+ * Minutes as the bar's tiny font can show them: "45m", "1h05", "2h". `ms` is rounded up to the next minute,
+ * so a countdown never shows "0m" while time is still left.
+ */
+export function minutes(ms: number): string {
+  const total = Math.max(0, Math.ceil(ms / MINUTE));
+  if (total < 60) return `${total}m`;
+  const h = Math.floor(total / 60);
+  const m = total % 60;
+  return m === 0 ? `${h}h` : `${h}h${m < 10 ? "0" : ""}${m}`;
+}
+
+/** Index of the task to show first when browsing with the wheel: the active one, else the next, else the first. */
+export function browseStart(blocks: Block[], activeId: string | null): number {
+  if (activeId) {
+    const i = blocks.findIndex((b) => b.id === activeId);
+    if (i >= 0) return i;
+  }
+  const i = blocks.findIndex((b) => !b.done);
+  return i >= 0 ? i : 0;
 }
 
 /** Local midnight at the start of the day that contains `now`, and the one after it, Unix ms. */
@@ -111,4 +132,17 @@ export function dayBounds(now: number): { from: number; to: number } {
   const from = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
   const to = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1).getTime();
   return { from, to };
+}
+
+/** Whether a session moved from work to rest or back between `before` and `now`. */
+export function phaseChanged(started: number, before: number, now: number, workMin: number, restMin: number): boolean {
+  if (before < started) return false;
+  const a = session(started, before, workMin, restMin);
+  const b = session(started, now, workMin, restMin);
+  return a.phaseEnd !== null && a.phaseEnd !== b.phaseEnd;
+}
+
+/** Whether the estimate ran out between `before` and `now`. */
+export function estimateReached(before: number, now: number, end: number | null): boolean {
+  return end !== null && end > before && end <= now;
 }

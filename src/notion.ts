@@ -181,17 +181,31 @@ export class Notion {
     return this.schema?.doneType === "checkbox";
   }
 
-  /** Marks a task done, or not done (checkboxes only). */
-  async setDone(pageId: string, done: boolean): Promise<void> {
+  /**
+   * Writes a task's times and/or done state in one request.
+   * `times` sets the date property: a start, and an end or null for a start time only.
+   * `done` false works for checkboxes only: a status or select can't be put back without knowing what it was.
+   */
+  async update(pageId: string, change: { times?: { start: number; end: number | null }; done?: boolean }): Promise<void> {
     if (!this.schema) this.schema = await this.loadSchema();
-    const type = this.schema.doneType;
-    let value: Json;
-    if (type === "checkbox") value = { checkbox: done };
-    else if (!done) throw fail("Can't undo", "a status or select can't be reset from the bar");
-    else if (type === "status") value = { status: { name: this.cfg.doneValue } };
-    else value = { select: { name: this.cfg.doneValue } };
+    const props: Json = {};
+    if (change.times) {
+      props[this.cfg.dateProp] = {
+        date: {
+          start: new Date(change.times.start).toISOString(),
+          end: change.times.end === null ? null : new Date(change.times.end).toISOString(),
+        },
+      };
+    }
+    if (change.done !== undefined) {
+      const type = this.schema.doneType;
+      if (type === "checkbox") props[this.cfg.doneProp] = { checkbox: change.done };
+      else if (!change.done) throw fail("Can't undo", "a status or select can't be reset from the bar");
+      else if (type === "status") props[this.cfg.doneProp] = { status: { name: this.cfg.doneValue } };
+      else props[this.cfg.doneProp] = { select: { name: this.cfg.doneValue } };
+    }
     // The response is the whole page; read it and let it go.
-    await this.call("PATCH", `/pages/${pageId}`, { properties: { [this.cfg.doneProp]: value } });
+    await this.call("PATCH", `/pages/${pageId}`, { properties: props });
   }
 }
 

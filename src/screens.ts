@@ -1,8 +1,8 @@
 // What each screen shows, as display elements. The front screen (72×16) is for you; the back screen
 // (160×80, one grey) faces the room. Every element has a fixed id, so a redraw replaces it in place.
 
-import type { Block, Now } from "./schedule";
-import { clock, span, stamp } from "./text";
+import { minutes, type Block, type Session } from "./schedule";
+import { clock, stamp } from "./text";
 
 type Element = Record<string, unknown> & { id: string };
 
@@ -12,19 +12,23 @@ export const RED = "#FF5A4AFF";
 export const WHITE = "#FFFFFFFF";
 export const GREY = "#FFFFFF80";
 
-/** The last few minutes of a block show in amber. */
-const WRAP_UP_MS = 5 * 60 * 1000;
-
 /** Short message that briefly replaces the bottom line, e.g. "Done!". */
 export interface Toast {
   text: string;
   color: string;
 }
 
+/** Where the day stands, apart from browsing. */
+export type Live =
+  | { kind: "working"; block: Block; started: number; session: Session; estimateEnd: number | null }
+  | { kind: "ready"; next: Block }
+  | { kind: "clear" } // every task today is done
+  | { kind: "empty" }; // no timed tasks today
+
 export type View =
   | { mode: "message"; title: string; line: string; color: string }
-  | { mode: "live"; now: Now; done: number; total: number }
-  | { mode: "browse"; block: Block; index: number; total: number; now: Now };
+  | { mode: "live"; live: Live; done: number; total: number }
+  | { mode: "browse"; block: Block; index: number; total: number; active: boolean; live: Live };
 
 export interface DrawOptions {
   at: number;
@@ -52,7 +56,7 @@ function top(text: string, color: string): Element {
   };
 }
 
-/** Bottom-left: a countdown that ticks on the bar by itself, no redraws needed. */
+/** Bottom-left: a countdown or count-up that ticks on the bar by itself, no redraws needed. */
 function countdown(to: number, color: string, direction: "time_left" | "time_since" = "time_left"): Element {
   // Its own id: the bar won't turn an element of one type into another, so text and countdown never share one.
   return { id: "count", type: "countdown", x: 0, y: 8, timestamp: stamp(to), direction, show_hours: "when_non_zero", color };
@@ -62,9 +66,15 @@ function left(text: string, color: string): Element {
   return { id: "left", type: "text", x: 0, y: 8, text, font: "small", color };
 }
 
-/** Bottom-right: a small tag such as "4/9", "2:30" or "OVER". */
+/** Bottom-right: a small tag such as "45m", "+12m", "REST" or "4/9". */
 function right(text: string, color: string): Element {
   return { id: "right", type: "text", x: 72, y: 10, align: "top_right", text, font: "tiny", color };
+}
+
+/** Time left on the estimate, or how far over it, at `at`. */
+function estimateTag(estimateEnd: number | null, at: number, fallback: Element): Element {
+  if (estimateEnd === null) return fallback;
+  return estimateEnd > at ? right(minutes(estimateEnd - at), GREY) : right(`+${minutes(at - estimateEnd)}`, RED);
 }
 
 function front(view: View, o: DrawOptions): Element[] {
@@ -72,31 +82,37 @@ function front(view: View, o: DrawOptions): Element[] {
 
   if (view.mode === "browse") {
     const b = view.block;
+    const when = clock(b.start, o.hour12) + (b.estimate !== null ? ` ${minutes(b.estimate * 60 * 1000)}` : "");
     return [
       top(b.title, b.done ? GREY : WHITE),
-      left(span(b.start, b.end, o.hour12), WHITE),
-      b.done ? right("DONE", GREEN) : right(`${view.index + 1}/${view.total}`, GREY),
+      view.active ? left("Working", GREEN) : left(when, WHITE),
+      b.done ? right("DONE", GREEN) : view.active ? right("NOW", GREEN) : right(`${view.index + 1}/${view.total}`, GREY),
     ];
   }
 
-  const n = view.now;
+  const n = view.live;
   const count = right(`${view.done}/${view.total}`, GREY);
   switch (n.kind) {
-    case "focus": {
-      const color = n.block.end - o.at <= WRAP_UP_MS ? AMBER : GREEN;
-      return [top(n.block.title, WHITE), countdown(n.block.end, color), count];
+    case "working": {
+      const s = n.session;
+      if (s.phase === "rest") return [top(n.block.title, GREY), countdown(s.phaseEnd!, AMBER), right("REST", AMBER)];
+      // The round's countdown; with rests off, the estimate's, or time since Start without one.
+      const clockEl =
+        s.phaseEnd !== null
+          ? countdown(s.phaseEnd, GREEN)
+          : n.estimateEnd !== null && n.estimateEnd > o.at
+            ? countdown(n.estimateEnd, GREEN)
+            : countdown(n.started, n.estimateEnd !== null ? RED : GREEN, "time_since");
+      return [top(n.block.title, WHITE), clockEl, estimateTag(n.estimateEnd, o.at, count)];
     }
-    case "over":
-      return [top(n.block.title, AMBER), countdown(n.block.end, RED, "time_since"), right("OVER", RED)];
-    case "free":
-      return [top(`Next: ${n.next.title}`, GREY), countdown(n.next.start, WHITE), right(clock(n.next.start, o.hour12), GREY)];
+    case "ready": {
+      const est = n.next.estimate !== null ? right(minutes(n.next.estimate * 60 * 1000), GREY) : count;
+      return [top(`Next: ${n.next.title}`, WHITE), left("Press Start", GREEN), est];
+    }
     case "clear":
-      // No blocks left today. Only call it "all done" when they really are.
-      return view.done === view.total
-        ? [top("All done today", GREEN), left(`${view.done}/${view.total} blocks`, GREY)]
-        : [top("No more blocks", WHITE), left(`${view.done}/${view.total} done`, GREY)];
+      return [top("All done today", GREEN), left(`${view.done}/${view.total} tasks`, GREY)];
     case "empty":
-      return [top("No blocks today", WHITE), left("Plan in Notion", GREY)];
+      return [top("No tasks today", WHITE), left("Plan in Notion", GREY)];
   }
 }
 
@@ -111,23 +127,22 @@ const BLANK: Element[] = [{ id: "b_status", type: "text", display: "back", x: 72
 function back(view: View, o: DrawOptions): Element[] {
   if (o.backScreen === "off" || view.mode === "message") return BLANK;
 
-  // Browsing changes only the front screen: the room still sees where you are now.
-  const n = view.now;
+  // Browsing changes only the front screen: the room still sees what you're doing.
+  const n = view.live;
   let status = "FREE";
-  let line = "";
+  let line = "for today";
   let task = "";
-  if (n.kind === "focus") {
-    status = "FOCUS";
-    line = `until ${clock(n.block.end, o.hour12, true)}`;
+  if (n.kind === "working") {
     task = n.block.title;
-  } else if (n.kind === "over") {
-    status = "FOCUS";
-    line = "wrapping up";
-    task = n.block.title;
-  } else if (n.kind === "free") {
-    line = `next at ${clock(n.next.start, o.hour12, true)}`;
-  } else {
-    line = "for today";
+    if (n.session.phase === "rest") {
+      status = "BREAK";
+      line = `back at ${clock(n.session.phaseEnd!, o.hour12, true)}`;
+    } else {
+      status = "FOCUS";
+      line = n.session.phaseEnd !== null ? `break at ${clock(n.session.phaseEnd, o.hour12, true)}` : "working";
+    }
+  } else if (n.kind === "ready") {
+    line = "between tasks";
   }
 
   // The status icons take the right edge of the back screen, so text centres on the space left of them.
