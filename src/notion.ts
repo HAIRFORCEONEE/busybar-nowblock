@@ -160,6 +160,15 @@ export class Notion {
     return sortBlocks(blocks);
   }
 
+  /** One task by its page id, e.g. one started before midnight; null if it isn't a timed task any more. */
+  async task(pageId: string): Promise<Block | null> {
+    if (!this.schema) this.schema = await this.loadSchema();
+    const s = this.schema;
+    const only = s.ids.map((id) => `filter_properties=${encodeURIComponent(decodeURIComponent(id))}`).join("&");
+    const row = await this.call("GET", `/pages/${pageId}?${only}`);
+    return row.archived || row.in_trash ? null : this.toBlock(row, s);
+  }
+
   private toBlock(row: Json, s: Schema): Block | null {
     const p = (row.properties ?? {}) as Record<string, Json>;
     const title = toAscii(((p[s.titleName]?.title ?? []) as Json[]).map((t) => t.plain_text ?? "").join("")) || "Untitled";

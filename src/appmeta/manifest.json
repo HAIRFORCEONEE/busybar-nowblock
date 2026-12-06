@@ -4,7 +4,7 @@
   "name": "Now Block",
   "version": "1.0.0",
   "api_version": "27.12.0",
-  "description": "Your Notion time blocks, live on BUSY Bar",
+  "description": "Your Notion tasks with a focus timer that logs real time",
   "author": "Jared Wassink",
   "heap_size_kib": 256
 }

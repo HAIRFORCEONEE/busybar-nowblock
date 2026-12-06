@@ -50,7 +50,7 @@ export async function loadSettings(appId: string): Promise<Settings> {
     },
     workMinutes: int(v.work_minutes, d.workMinutes, 5, 90),
     restMinutes: int(v.rest_minutes, d.restMinutes, 0, 30),
-    refreshMinutes: typeof v.refresh_minutes === "number" ? v.refresh_minutes : d.refreshMinutes,
+    refreshMinutes: int(v.refresh_minutes, d.refreshMinutes, 1, 30),
     hour12: v.time_format !== "24h",
     backScreen: v.back_screen === "task" || v.back_screen === "off" ? v.back_screen : "status",
     chime: v.chime !== false,

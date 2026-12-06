@@ -43,7 +43,7 @@ the people around you whether you're in FOCUS, on a BREAK, or FREE.
 | Control | What it does |
 | --- | --- |
 | Start / Pause | Start the next task, or the one you scrolled to. Press again at once to cancel. |
-| OK | Finish the task you're on. Press again at once to undo. On a task you scrolled to: tick it off, or untick it. |
+| OK | Finish the task you're on. Press again at once to undo (Done as a checkbox only). On a task you scrolled to: tick it off, or untick it. |
 | Scroll wheel | Browse today's tasks. Returns to now after 10 seconds. |
 | Hold Start / Pause | Refresh from Notion now. |
 | Back | Stop browsing, or quit. |
@@ -99,7 +99,11 @@ Tasks with a date but no time (all-day) aren't shown: they have no place in the 
 | Date prop? / Done prop? | No property with that name and type. Check the names in the settings, including capitals. |
 | Offline | BUSY Bar can't reach Notion. Check its Wi-Fi. |
 | Notion 5xx, Busy, wait | Notion had a problem. The app tries again in 1, 2, 4… minutes, keeping what's on screen. |
-| Not saved | A start, finish or undo didn't reach Notion. The bar went back to how it was: press the button again. |
+| Check setup | Notion turned a request down (HTTP 400). Check the property names and types in the settings. |
+| Can't undo | Your Done property is a status or select: untick it in Notion. |
+
+When a start, finish or undo doesn't reach Notion, the message shows briefly and the bar goes back to how it was:
+press the button again.
 
 ## Privacy
 

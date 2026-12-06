@@ -75,6 +75,9 @@ const timers: Record<"tick" | "refresh" | "browse" | "toast", ReturnType<typeof 
 
 function setTimer(name: keyof typeof timers, fn: () => void, ms: number): void {
   if (timers[name] !== undefined) clearTimeout(timers[name]);
+  timers[name] = undefined;
+  // After quit, nothing may keep the app alive.
+  if (stopped) return;
   timers[name] = setTimeout(() => {
     timers[name] = undefined;
     if (!stopped) fn();
@@ -107,7 +110,7 @@ function loadActive(): Active | null {
 
 /** Sets the active task and keeps it on the bar. Writes only on a change: each write rewrites flash. */
 function setActive(a: Active | null): void {
-  if (active === a || (active && a && active.id === a.id && active.started === a.started)) return;
+  if (sameActive(active, a)) return;
   active = a;
   try {
     if (a) localStorage.setItem(ACTIVE_KEY, JSON.stringify(a));
@@ -116,6 +119,9 @@ function setActive(a: Active | null): void {
     report(err);
   }
 }
+
+const sameActive = (a: Active | null, b: Active | null) =>
+  a === b || (a !== null && b !== null && a.id === b.id && a.started === b.started);
 
 const find = (id: string | undefined) => (id === undefined ? undefined : blocks.find((b) => b.id === id));
 
@@ -137,7 +143,11 @@ function live(at: number): Live {
   return blocks.length ? { kind: "clear" } : { kind: "empty" };
 }
 
+/** False until the settings have been read: until then the screen says "Loading...", not "Open Setup". */
+let ready = false;
+
 function view(at: number): View {
+  if (!ready) return { mode: "message", title: "Now Block", line: "Loading...", color: GREY };
   if (!settings.notion.token || !settings.notion.databaseId) {
     return { mode: "message", title: "Now Block", line: "Open Setup", color: AMBER };
   }
@@ -215,6 +225,8 @@ let failures = 0;
 let refreshing = false;
 /** Writes to Notion still on their way. A refresh waits for them, so it can't bring back what they change. */
 let writes = 0;
+/** Counts every write asked for, so a refresh can tell that one started while it was reading. */
+let writeSeq = 0;
 
 async function refresh(): Promise<void> {
   // One request at a time: a refresh asked for while one runs is covered by it.
@@ -226,8 +238,21 @@ async function refresh(): Promise<void> {
   refreshing = true;
   const now = Date.now();
   const { from, to } = dayBounds(now);
+  const seq = writeSeq;
   try {
     const fresh = await notion.today(from, to);
+    if (stopped) return;
+    // A start or finish pressed while this was reading: what Notion sent is already out of date.
+    if (writeSeq !== seq || writes > 0) {
+      setTimer("refresh", () => void refresh(), 3000);
+      return;
+    }
+    // A task started before midnight isn't among today's: keep working on it.
+    if (active && active.started < from && !fresh.some((b) => b.id === active!.id)) {
+      const held = find(active.id) ?? (await notion.task(active.id).catch(() => null));
+      if (stopped) return;
+      if (held && !held.done) fresh.unshift(held);
+    }
     // Keep the wheel on the same task if it moved in the list.
     const browsed = browsing !== null ? blocks[browsing]?.id : undefined;
     blocks = fresh;
@@ -257,7 +282,7 @@ async function refresh(): Promise<void> {
   } finally {
     refreshing = false;
   }
-  draw();
+  if (!stopped) draw();
 }
 
 /** Runs Notion writes one after another, in the order they were asked for. */
@@ -265,10 +290,12 @@ let queue: Promise<void> = Promise.resolve();
 
 function write(job: () => Promise<void>, onFail: () => void): void {
   writes++;
+  writeSeq++;
   queue = queue
     .then(job)
     .catch((err) => {
       report(err);
+      if (stopped) return;
       onFail();
       showToast(isFailure(err) ? err.short : "Not saved", RED);
     })
@@ -293,7 +320,8 @@ function tick(): void {
     }
   }
   lastTick = now;
-  if (loaded && dayBounds(now).from !== day) void refresh();
+  // A new day: read it, unless a failed refresh is already backing off.
+  if (loaded && dayBounds(now).from !== day && failures === 0) void refresh();
   draw();
   setTimer("tick", tick, untilNextTick(now));
 }
@@ -363,6 +391,8 @@ function start(): void {
       await n.update(target.id, { times: { start: now, end: null } });
     },
     () => {
+      // Roll back only if nothing has been started or finished since; otherwise read Notion again.
+      if (active?.id !== target.id || active.started !== now) return void refresh();
       target.start = was.start;
       target.end = was.end;
       if (prevBlock) prevBlock.end = null;
@@ -389,6 +419,7 @@ function cancelStart(u: Extract<Undo, { kind: "start" }>): void {
       if (u.prev && prevBlock) await n.update(prevBlock.id, { times: { start: u.prev.started, end: null } });
     },
     () => {
+      if (!sameActive(active, u.prev)) return void refresh();
       b.start = startedAt;
       b.end = null;
       setActive({ id: b.id, started: startedAt });
@@ -440,6 +471,7 @@ function finish(): void {
     () =>
       n.update(target.id, wasActive ? { times: { start: wasActive.started, end: now }, done: true } : { done: true }),
     () => {
+      if (wasActive && active !== null) return void refresh();
       target.done = false;
       target.end = was.end;
       if (wasActive) {
@@ -469,6 +501,7 @@ function undoDone(u: Extract<Undo, { kind: "done" }>): void {
   write(
     () => n.update(b.id, u.active ? { times: { start: u.active.started, end: null }, done: false } : { done: false }),
     () => {
+      if (u.active && !sameActive(active, u.active)) return void refresh();
       b.done = true;
       b.end = endedAt;
       if (u.active) {
@@ -481,6 +514,8 @@ function undoDone(u: Extract<Undo, { kind: "done" }>): void {
 
 function browse(delta: number): void {
   if (!loaded || blocks.length === 0) return;
+  // Undo is for the button just pressed, on the task just shown: scrolling moves on from it.
+  undo = null;
   browsing =
     browsing === null
       ? browseStart(blocks, active?.id ?? null)
@@ -541,11 +576,14 @@ function main(): void {
     } catch (err) {
       report(err);
     }
+    ready = true;
     if (stopped) return;
+    draw();
     if (settings.notion.token && settings.notion.databaseId) {
       notion = new Notion(settings.notion);
       await refresh();
     }
+    if (stopped) return;
     tick();
   })();
 }

@@ -35,7 +35,7 @@ to check memory), `/_mock/fail?n=3` (the next requests fail with 503) and `/_moc
 | 25 minutes later | amber countdown, `REST`; a chime | BREAK, back at … | unchanged |
 | Past the estimate | red `+12m` | FOCUS | unchanged |
 | OK | `Done! 51m`, then the next task | FREE | end = now, Done ticked |
-| OK again within 3 s | `Undone`, back to working | FOCUS | end cleared, Done unticked |
+| OK again within 3 s (checkbox Done) | `Undone`, back to working | FOCUS | end cleared, Done unticked |
 | Wheel to another task, Start | that task's timer | FOCUS | the previous task gets an end, not Done |
 | Restart the app while working | the same timer, where it was | FOCUS | unchanged |
 | Hold Start | `Refreshing` | unchanged | read again |

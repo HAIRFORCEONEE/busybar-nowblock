@@ -73,6 +73,10 @@ http.createServer(async (req, res) => {
     const slice = rows.slice(at, at + size); const more = at + size < rows.length;
     return send(200, { object: "list", results: slice.map(page), has_more: more, next_cursor: more ? String(at + size) : null, type: "page_or_database", page_or_database: {}, request_id: "x" });
   }
+  if (req.method === "GET" && (m = req.url.match(/^\/v1\/pages\/([\w-]+)(\?|$)/))) {
+    const t = tasks.find((x) => x.id === m[1]); if (!t) return send(404, { object: "error", status: 404, code: "object_not_found", message: "no page" });
+    return send(200, page(t));
+  }
   if (req.method === "PATCH" && (m = req.url.match(/^\/v1\/pages\/([\w-]+)$/))) {
     const t = tasks.find((x) => x.id === m[1]); if (!t) return send(404, { object: "error", status: 404, code: "object_not_found", message: "no page" });
     const p = JSON.parse(b).properties; if (p.Done) t.done = p.Done.checkbox;
