@@ -637,12 +637,24 @@ function main(): void {
     setTimeout(unbind, 0);
   };
 
+  // Buttons pressed down while this app was open. The press that opens Now Block from the bar's app list goes to the
+  // launcher, but its release can reach the app as a Start tap: a tap only counts if the app saw it go down.
+  const down = { ok: false, start: false, back: false };
+
   const unbind = listen("input", (event) => {
     if (stopped) return;
     if (event.key === "encoder") {
       browse(event.delta);
       return;
     }
+    if (event.action === "press") {
+      down[event.key] = true;
+      return;
+    }
+    if (event.action !== "short" && event.action !== "long") return;
+    if (!down[event.key]) return;
+    // One press, one tap or hold: the next needs a new press.
+    down[event.key] = false;
     if (event.key === "start" && event.action === "long") {
       if (!notion) return;
       showToast("Refreshing", GREY);

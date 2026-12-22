@@ -2,5 +2,5 @@
   "category": "productivity",
   "short_description": "A focus timer for your Notion to-do list: work through your day one task at a time, and see how long things really take.",
   "description": "@CATALOG.md",
-  "changelog": "1.0.1: a clearer description and a How to use guide for each button. No changes to the app itself."
+  "changelog": "1.0.2: opening Now Block no longer starts the next task. A task starts only when you press Start on the bar."
 }
