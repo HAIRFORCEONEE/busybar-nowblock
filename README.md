@@ -17,8 +17,8 @@ the people around you whether you're in FOCUS, on a BREAK, or FREE.
   and rests (25 and 5 minutes by default, set in the settings; rest 0 turns rests off). A chime marks each change.
 - **The big timer is the task's estimate.** It counts down from the real start, e.g. `24:10`. Past the estimate it
   turns red and counts up the time over it, e.g. `+3:25`. Nothing stops: the estimate is only there to measure
-  against. A task without an estimate counts up from Start. Beside it, a small tag shows the pomodoro round: time to
-  the next rest, or `REST 4m`. Hold **OK** to switch rounds between your default, 25/5, 50/10 and off.
+  against. A task without an estimate counts up from Start. Bottom right, a small pomodoro timer like BUSY's own:
+  minutes and seconds to the next rest over a short bar, in amber while you rest. Hold **OK** to switch rounds between your default, 25/5, 50/10 and off.
 - **OK writes the real end time** and ticks the task off. Rest counts toward the task's time. With real start and end
   times, Notion formulas such as *actual time* or *estimate accuracy* show what happened, not the plan.
 - **Pause:** press Start / Pause while working. The timer stands still, the back screen says **PAUSED**, and the
@@ -36,8 +36,8 @@ the people around you whether you're in FOCUS, on a BREAK, or FREE.
 | Situation | Shows |
 | --- | --- |
 | Waiting | `Next: <task>`, `Press Start`, its estimate |
-| Working | task name, green countdown of the estimate, time to the next rest, a bar filling through the round |
-| Resting | task name in grey, the estimate still counting, `REST 4m` in amber, an amber bar |
+| Working | task name, green countdown of the estimate on the left; bottom right, the round counting down over a short bar |
+| Resting | task name in grey, the estimate still counting, the rest counting down in amber over an amber bar |
 | Paused | task name in grey, amber count-up of the time away, `PAUSE`, the bar standing still |
 | Start, pause, carry on, finish | a shape pulses out from the centre and fills the screen: `Started`, `Paused`, `Back to it`, `Done! 51m` |
 | Over the estimate | as working, with the timer in red counting up, e.g. `+3:25` |

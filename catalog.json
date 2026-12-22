@@ -2,5 +2,5 @@
   "category": "productivity",
   "short_description": "A focus timer for your Notion to-do list: work through your day one task at a time, and see how long things really take.",
   "description": "@CATALOG.md",
-  "changelog": "1.1.0: the big timer counts down your estimate, then counts up the time over it in red. The pomodoro round moves to the small tag, and holding OK switches it between your default, 25/5, 50/10 and off. Opening Now Block never starts or resumes a task."
+  "changelog": "1.1.0: two timers. On the left, your task's estimate counts down, then counts up the time over it in red. Bottom right, a small pomodoro timer with a bar; hold OK to switch it between 25/5, 50/10 and off. Opening Now Block never starts or resumes a task."
 }

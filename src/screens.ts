@@ -13,8 +13,9 @@ export const WHITE = "#FFFFFFFF";
 export const GREY = "#FFFFFF80";
 const BLACK = "#000000FF";
 /** The progress bar's colours: softer than the countdown's, so the digits above stay easy to read. */
-const BAR_WORK = "#FFFFFF59";
 const BAR_REST = "#FFB00073";
+/** The pomodoro bar's empty track. */
+const BAR_TRACK = "#FFFFFF33";
 /** The bottom line sits a pixel high, leaving a dark row between it and the progress bar on the last row. */
 const BOTTOM = 7;
 /** The pulse that opens a flash: rounded boxes growing out from the centre. */
@@ -115,6 +116,27 @@ function bar(progress: number, color: string): Element[] {
   return w >= 2 ? [{ id: "bar", type: "rectangle", x: 0, y: 15, width: w, height: 1, fill: "solid", fill_colors: [color], border_width: 0 }] : [];
 }
 
+/** Width of the pomodoro's bar under its countdown, bottom right. */
+const MINI_W = 26;
+
+/** The pomodoro round's countdown, bottom right: minutes and seconds to the next rest, or back to work. */
+function roundCount(to: number, color: string): Element {
+  return { id: "rcount", type: "countdown", x: 72, y: BOTTOM, align: "top_right", timestamp: stamp(to), direction: "time_left", show_hours: "when_non_zero", color };
+}
+
+/** The pomodoro's bar under its countdown: a dim track, filling through the round. */
+function miniBar(progress: number, color: string, track: string): Element[] {
+  const els: Element[] = [
+    { id: "rtrack", type: "rectangle", x: 72 - MINI_W, y: 15, width: MINI_W, height: 1, fill: "solid", fill_colors: [track], border_width: 0 },
+  ];
+  // Steps of 2 pixels, as the redraws come.
+  const w = Math.floor((progress * MINI_W) / 2) * 2;
+  if (w >= 2) {
+    els.push({ id: "rfill", type: "rectangle", x: 72 - MINI_W, y: 15, width: w, height: 1, fill: "solid", fill_colors: [color], border_width: 0, z_index: 1 });
+  }
+  return els;
+}
+
 /** "4h10", the day's real time; "112%" against the estimates, coloured by how close it came. */
 function summaryTags(s: DaySummary): { spent: string; acc: Element | null } {
   const a = accuracy(s);
@@ -163,10 +185,14 @@ function front(view: View, o: DrawOptions): Element[] {
             ? [plus(RED), countdown(n.estimateEnd, RED, "time_since", PLUS_W)]
             : [countdown(n.estimateEnd, GREEN)];
       if (s.phaseEnd === null) return [top(n.block.title, WHITE), ...big, count];
-      if (s.phase === "rest") {
-        return [top(n.block.title, GREY), ...big, right(`REST ${minutes(s.phaseEnd - n.now)}`, AMBER), ...bar(phaseProgress(s, n.now), BAR_REST)];
-      }
-      return [top(n.block.title, WHITE), ...big, right(minutes(s.phaseEnd - n.now), GREY), ...bar(phaseProgress(s, n.now), BAR_WORK)];
+      // Bottom right, a small pomodoro timer like BUSY's own: the round's minutes and seconds over a short bar.
+      const rest = s.phase === "rest";
+      return [
+        top(n.block.title, rest ? GREY : WHITE),
+        ...big,
+        roundCount(s.phaseEnd, rest ? AMBER : WHITE),
+        ...miniBar(phaseProgress(s, n.now), rest ? AMBER : WHITE, rest ? BAR_REST : BAR_TRACK),
+      ];
     }
     case "ready": {
       // In demo mode the tag says so, where the estimate would be: the tasks are samples, not the user's.
