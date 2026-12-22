@@ -49,7 +49,7 @@
     },
     "work_minutes": {
       "label": "Work round, minutes",
-      "description": "Focus time before each rest.",
+      "description": "Focus time before each rest. Hold OK on the bar to switch between this, 25/5, 50/10 and off.",
       "type": "integer",
       "default": 25,
       "min": 5,

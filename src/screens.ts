@@ -86,9 +86,17 @@ function top(text: string, color: string): Element {
 }
 
 /** Bottom-left: a countdown or count-up that ticks on the bar by itself, no redraws needed. */
-function countdown(to: number, color: string, direction: "time_left" | "time_since" = "time_left"): Element {
+function countdown(to: number, color: string, direction: "time_left" | "time_since" = "time_left", x = 0): Element {
   // Its own id: the bar won't turn an element of one type into another, so text and countdown never share one.
-  return { id: "count", type: "countdown", x: 0, y: BOTTOM, timestamp: stamp(to), direction, show_hours: "when_non_zero", color };
+  return { id: "count", type: "countdown", x, y: BOTTOM, timestamp: stamp(to), direction, show_hours: "when_non_zero", color };
+}
+
+/** Width the "+" takes in front of a count-up over the estimate. */
+const PLUS_W = 6;
+
+/** The "+" in front of the time over the estimate. */
+function plus(color: string): Element {
+  return { id: "plus", type: "text", x: 0, y: BOTTOM, text: "+", font: "small", color };
 }
 
 function left(text: string, color: string): Element {
@@ -112,12 +120,6 @@ function summaryTags(s: DaySummary): { spent: string; acc: Element | null } {
   const a = accuracy(s);
   const color = a === null ? GREY : a <= 110 ? GREEN : a <= 150 ? AMBER : RED;
   return { spent: minutes(s.spent), acc: a === null ? null : right(`${a}%`, color) };
-}
-
-/** Time left on the estimate, or how far over it, at `at`. */
-function estimateTag(estimateEnd: number | null, at: number, fallback: Element): Element {
-  if (estimateEnd === null) return fallback;
-  return estimateEnd > at ? right(minutes(estimateEnd - at), GREY) : right(`+${minutes(at - estimateEnd)}`, RED);
 }
 
 function front(view: View, o: DrawOptions): Element[] {
@@ -151,17 +153,20 @@ function front(view: View, o: DrawOptions): Element[] {
         // Paused: the clock stands still; the count-up shows how long you've been away.
         return [top(n.block.title, GREY), countdown(n.pausedAt, AMBER, "time_since"), right("PAUSE", AMBER), ...bar(phaseProgress(s, n.now), GREY)];
       }
+      // The big clock is the task's: its estimate counting down, then "+" and the time over it counting up. Without
+      // an estimate it counts up from Start. The small tag and the bar are the pomodoro round's.
+      const over = n.estimateEnd !== null && n.estimateEnd <= n.now;
+      const big: Element[] =
+        n.estimateEnd === null
+          ? [countdown(n.started, GREEN, "time_since")]
+          : over
+            ? [plus(RED), countdown(n.estimateEnd, RED, "time_since", PLUS_W)]
+            : [countdown(n.estimateEnd, GREEN)];
+      if (s.phaseEnd === null) return [top(n.block.title, WHITE), ...big, count];
       if (s.phase === "rest") {
-        return [top(n.block.title, GREY), countdown(s.phaseEnd!, AMBER), right("REST", AMBER), ...bar(phaseProgress(s, n.now), BAR_REST)];
+        return [top(n.block.title, GREY), ...big, right(`REST ${minutes(s.phaseEnd - n.now)}`, AMBER), ...bar(phaseProgress(s, n.now), BAR_REST)];
       }
-      // The round's countdown; with rests off, the estimate's, or time since Start without one.
-      const clockEl =
-        s.phaseEnd !== null
-          ? countdown(s.phaseEnd, GREEN)
-          : n.estimateEnd !== null && n.estimateEnd > n.now
-            ? countdown(n.estimateEnd, GREEN)
-            : countdown(n.started, n.estimateEnd !== null ? RED : GREEN, "time_since");
-      return [top(n.block.title, WHITE), clockEl, estimateTag(n.estimateEnd, n.now, count), ...bar(phaseProgress(s, n.now), BAR_WORK)];
+      return [top(n.block.title, WHITE), ...big, right(minutes(s.phaseEnd - n.now), GREY), ...bar(phaseProgress(s, n.now), BAR_WORK)];
     }
     case "ready": {
       // In demo mode the tag says so, where the estimate would be: the tasks are samples, not the user's.

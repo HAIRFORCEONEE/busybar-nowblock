@@ -15,8 +15,10 @@ the people around you whether you're in FOCUS, on a BREAK, or FREE.
   A task planned for 9:00 that isn't done is still next at 11:00. Nothing runs until you press Start.
 - **Start writes the real start time** to the task's date and clears its planned end. A focus timer begins: work rounds
   and rests (25 and 5 minutes by default, set in the settings; rest 0 turns rests off). A chime marks each change.
-- **The estimate counts from the real start.** Beside the timer, the time left on the task's estimate, e.g. `1h40`.
-  Past it, a red `+12m`. Nothing stops: the estimate is only there to measure against.
+- **The big timer is the task's estimate.** It counts down from the real start, e.g. `24:10`. Past the estimate it
+  turns red and counts up the time over it, e.g. `+3:25`. Nothing stops: the estimate is only there to measure
+  against. A task without an estimate counts up from Start. Beside it, a small tag shows the pomodoro round: time to
+  the next rest, or `REST 4m`. Hold **OK** to switch rounds between your default, 25/5, 50/10 and off.
 - **OK writes the real end time** and ticks the task off. Rest counts toward the task's time. With real start and end
   times, Notion formulas such as *actual time* or *estimate accuracy* show what happened, not the plan.
 - **Pause:** press Start / Pause while working. The timer stands still, the back screen says **PAUSED**, and the
@@ -34,11 +36,11 @@ the people around you whether you're in FOCUS, on a BREAK, or FREE.
 | Situation | Shows |
 | --- | --- |
 | Waiting | `Next: <task>`, `Press Start`, its estimate |
-| Working | task name, green countdown to the next rest, time left on the estimate, a bar filling through the round |
-| Resting | task name in grey, amber countdown to back to work, `REST`, an amber bar |
+| Working | task name, green countdown of the estimate, time to the next rest, a bar filling through the round |
+| Resting | task name in grey, the estimate still counting, `REST 4m` in amber, an amber bar |
 | Paused | task name in grey, amber count-up of the time away, `PAUSE`, the bar standing still |
 | Start, pause, carry on, finish | a shape pulses out from the centre and fills the screen: `Started`, `Paused`, `Back to it`, `Done! 51m` |
-| Over the estimate | as working, with a red `+12m` |
+| Over the estimate | as working, with the timer in red counting up, e.g. `+3:25` |
 | All done | `All done today`, time spent, and how it compares with the estimates |
 | Past the last task (wheel) | `Today: 5 done`, time spent, the same comparison |
 
@@ -55,7 +57,7 @@ the people around you whether you're in FOCUS, on a BREAK, or FREE.
 | Control | What it does |
 | --- | --- |
 | Start / Pause | Start the next task, or the one you scrolled to (press again at once to cancel). While working: pause, and carry on. |
-| OK | Finish the task you're on. Press again at once to undo (Done as a checkbox only). On a task you scrolled to: tick it off, or untick it. |
+| OK | Finish the task you're on. Hold: switch pomodoro rounds (default, 25/5, 50/10, off). Press again at once to undo (Done as a checkbox only). On a task you scrolled to: tick it off, or untick it. |
 | Scroll wheel | Browse today's tasks; one step past the last is the day summary. Returns to now after 10 seconds. |
 | Hold Start / Pause | Refresh from Notion now. |
 | Back | Stop browsing, or quit. |

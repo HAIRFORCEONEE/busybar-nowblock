@@ -6,6 +6,9 @@ import {
   browseStart,
   daySummary,
   phaseProgress,
+  roundOrigin,
+  roundsCycle,
+  roundsLabel,
   togglePause,
   workClock,
   workOrigin,
@@ -157,4 +160,23 @@ test("a pause stops the task's clock and is left out of the time worked", () => 
   assert.equal(worked(a, at("09:45")), 25 * MIN);
   // The round goes on where it stopped: 25 minutes worked, so the rest starts now.
   assert.equal(session(workOrigin(a), at("09:45"), 25, 5).phase, "rest");
+});
+
+test("rounds cycle: default first, then 25/5, 50/10, off, no repeats", () => {
+  assert.deepEqual(roundsCycle({ work: 25, rest: 5 }), [
+    { work: 25, rest: 5 },
+    { work: 50, rest: 10 },
+    { work: 0, rest: 0 },
+  ]);
+  assert.deepEqual(roundsCycle({ work: 45, rest: 15 }).map(roundsLabel), ["45/15", "25/5", "50/10", "Rounds off"]);
+  assert.deepEqual(roundsCycle({ work: 25, rest: 0 }).map(roundsLabel), ["Rounds off", "25/5", "50/10"]);
+});
+
+test("rounds restart from the moment they change, and survive a pause", () => {
+  const a = { id: "x", started: 0, roundsAfter: 10 * MIN };
+  assert.equal(roundOrigin(a), 10 * MIN);
+  const paused = togglePause(togglePause(a, 12 * MIN), 15 * MIN);
+  assert.equal(paused.roundsAfter, 10 * MIN);
+  // 3 minutes of pause move the rounds later by the same.
+  assert.equal(roundOrigin(paused), 13 * MIN);
 });

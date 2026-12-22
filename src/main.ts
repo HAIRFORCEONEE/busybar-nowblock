@@ -30,6 +30,9 @@ import {
   nextTask,
   phaseChanged,
   progress,
+  roundOrigin,
+  roundsCycle,
+  roundsLabel,
   session,
   togglePause,
   workClock,
@@ -37,6 +40,7 @@ import {
   worked,
   type Active,
   type Block,
+  type Rounds,
 } from "./schedule";
 import { AMBER, elements, GREEN, GREY, RED, type Live, type Toast, type View } from "./screens";
 import { DEFAULTS, loadSettings, type Settings } from "./settings";
@@ -137,7 +141,8 @@ const sameActive = (a: Active | null, b: Active | null) =>
     a.id === b.id &&
     a.started === b.started &&
     (a.paused ?? 0) === (b.paused ?? 0) &&
-    (a.pausedAt ?? null) === (b.pausedAt ?? null));
+    (a.pausedAt ?? null) === (b.pausedAt ?? null) &&
+    (a.roundsAfter ?? 0) === (b.roundsAfter ?? 0));
 
 const find = (id: string | undefined) => (id === undefined ? undefined : blocks.find((b) => b.id === id));
 
@@ -155,7 +160,7 @@ function live(at: number): Live {
       started: origin,
       now: clockAt,
       pausedAt: active.pausedAt ?? null,
-      session: session(origin, clockAt, settings.workMinutes, settings.restMinutes),
+      session: session(roundOrigin(active), clockAt, settings.workMinutes, settings.restMinutes),
       estimateEnd: estimateEnd(origin, b.estimate),
     };
   }
@@ -360,7 +365,8 @@ function tick(): void {
     const after = workClock(active, now);
     if (
       after > before &&
-      (phaseChanged(origin, before, after, settings.workMinutes, settings.restMinutes) || estimateReached(before, after, est))
+      (phaseChanged(roundOrigin(active), before, after, settings.workMinutes, settings.restMinutes) ||
+        estimateReached(before, after, est))
     ) {
       chime();
     }
@@ -377,7 +383,7 @@ function untilNextTick(now: number): number {
   let next = now + MINUTE - (now % MINUTE);
   if (active && !active.pausedAt) {
     const origin = workOrigin(active);
-    const s = session(origin, now, settings.workMinutes, settings.restMinutes);
+    const s = session(roundOrigin(active), now, settings.workMinutes, settings.restMinutes);
     if (s.phaseEnd !== null && s.phaseEnd > now) {
       next = Math.min(next, s.phaseEnd);
       // The front bar moves in 36 steps per phase; never redraw more often than every 2 seconds.
@@ -473,6 +479,52 @@ function pause(): void {
   restartClock();
   if (active.pausedAt) showToast("Paused", AMBER, false, true);
   else showToast("Back to it", GREEN, false, true);
+}
+
+// ---------- Pomodoro rounds ----------
+
+/** Where the rounds chosen by holding OK are kept, with the settings default they were chosen against. */
+const ROUNDS_KEY = "rounds";
+/** What holding OK cycles through; set once the settings are read. */
+let cycle: Rounds[] = [];
+
+const sameRounds = (a: Rounds, b: Rounds) =>
+  (a.rest <= 0 || a.work <= 0) && (b.rest <= 0 || b.work <= 0) ? true : a.work === b.work && a.rest === b.rest;
+
+/** The rounds chosen on the bar last time, if the default in settings hasn't changed since. */
+function loadRounds(dflt: Rounds): Rounds | null {
+  try {
+    const raw = localStorage.getItem(ROUNDS_KEY);
+    if (!raw) return null;
+    const v = JSON.parse(raw) as { pick: Rounds; dflt: Rounds };
+    if (!v.pick || !v.dflt || !sameRounds(v.dflt, dflt)) return null;
+    return cycle.find((r) => sameRounds(r, v.pick)) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** Holding OK: the next rounds in the cycle. A task being worked on starts a new work round from now. */
+function changeRounds(): void {
+  if (!ready || cycle.length === 0) return;
+  const cur: Rounds = { work: settings.workMinutes, rest: settings.restMinutes };
+  const i = cycle.findIndex((r) => sameRounds(r, cur));
+  const next = cycle[(i + 1) % cycle.length];
+  settings.workMinutes = next.work;
+  settings.restMinutes = next.rest;
+  const now = Date.now();
+  if (active) setActive({ ...active, roundsAfter: worked(active, now) });
+  if (!demo) {
+    try {
+      // Written only on a change, like every write to flash.
+      if (sameRounds(next, cycle[0])) localStorage.removeItem(ROUNDS_KEY);
+      else localStorage.setItem(ROUNDS_KEY, JSON.stringify({ pick: next, dflt: cycle[0] }));
+    } catch (err) {
+      report(err);
+    }
+  }
+  restartClock();
+  showToast(roundsLabel(next), next.rest > 0 ? GREEN : GREY);
 }
 
 function cancelStart(u: Extract<Undo, { kind: "start" }>): void {
@@ -646,6 +698,10 @@ function main(): void {
     if (!down[event.key]) return;
     // One press, one tap or hold: the next needs a new press.
     down[event.key] = false;
+    if (event.key === "ok" && event.action === "long") {
+      changeRounds();
+      return;
+    }
     if (event.key === "start" && event.action === "long") {
       if (!notion) return;
       showToast("Refreshing", GREY);
@@ -688,6 +744,13 @@ function main(): void {
       settings.workMinutes = DEMO_WORK_MIN;
       settings.restMinutes = DEMO_REST_MIN;
       showToast("Demo: fast", AMBER, true);
+    }
+    // Holding OK cycles the rounds, starting from the default in settings; a pick from last time comes back.
+    cycle = roundsCycle({ work: settings.workMinutes, rest: settings.restMinutes });
+    const picked = demo ? null : loadRounds(cycle[0]);
+    if (picked) {
+      settings.workMinutes = picked.work;
+      settings.restMinutes = picked.rest;
     }
     await refresh();
     if (stopped) return;

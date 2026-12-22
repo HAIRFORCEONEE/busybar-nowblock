@@ -3,8 +3,8 @@
 Now Block turns your BUSY Bar into a focus timer for the tasks you already keep in Notion. It shows your next task, times your work in focused rounds with short breaks, and logs how long each task really took, right back into Notion.
 
 - **One task at a time.** The bar shows what's next. Press Start when you begin and OK when you're done; Now Block ticks it off in Notion for you.
-- **Focus with breaks built in.** 25-minute work rounds and 5-minute rests, with a gentle chime and a progress bar. Pause for interruptions, and that time isn't counted.
-- **Learn how long things really take.** Your estimate counts down beside the timer, and at the end of the day you see your real time against your plan, e.g. *4h10 spent, 112% of estimate*.
+- **Focus with breaks built in.** Pomodoro rounds of 25/5 or 50/10, or off: hold OK to switch. A gentle chime and a progress bar mark each round. Pause for interruptions, and that time isn't counted.
+- **Learn how long things really take.** The big timer counts down your estimate, then counts up the time over it, and at the end of the day you see your real time against your plan, e.g. *4h10 spent, 112% of estimate*.
 - **Let people know when you're busy.** The back of the bar shows FOCUS, BREAK or FREE to anyone walking up to your desk.
 
 **Try it first, no Notion needed.** Open Now Block without setting anything up and it runs a sped-up demo day, so you can see the whole thing in two minutes.

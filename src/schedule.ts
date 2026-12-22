@@ -19,7 +19,7 @@ export interface Block {
   done: boolean;
 }
 
-/** The task being worked on, as kept on the bar between launches. */
+/** The task being worked on, while the app is open. */
 export interface Active {
   id: string;
   /** When Start was pressed, Unix ms. */
@@ -28,6 +28,8 @@ export interface Active {
   paused?: number;
   /** When the current pause began, Unix ms, or null/absent when not paused. */
   pausedAt?: number | null;
+  /** Time worked before the pomodoro rounds began, ms: set when the rounds are changed during the task. */
+  roundsAfter?: number;
 }
 
 /**
@@ -36,6 +38,11 @@ export interface Active {
  */
 export function workOrigin(a: Active): number {
   return a.started + (a.paused ?? 0);
+}
+
+/** Where the pomodoro rounds start on the task's clock: at Start, or when they were last changed. */
+export function roundOrigin(a: Active): number {
+  return workOrigin(a) + (a.roundsAfter ?? 0);
 }
 
 /** The moment on the task's clock: now, or when the pause began while paused. */
@@ -50,8 +57,9 @@ export function worked(a: Active, now: number): number {
 
 /** The task with a pause begun at `now`, or ended at `now` (its length added to the pauses). */
 export function togglePause(a: Active, now: number): Active {
-  if (a.pausedAt) return { id: a.id, started: a.started, paused: (a.paused ?? 0) + Math.max(0, now - a.pausedAt), pausedAt: null };
-  return { id: a.id, started: a.started, paused: a.paused ?? 0, pausedAt: now };
+  const base = { id: a.id, started: a.started, roundsAfter: a.roundsAfter };
+  if (a.pausedAt) return { ...base, paused: (a.paused ?? 0) + Math.max(0, now - a.pausedAt), pausedAt: null };
+  return { ...base, paused: a.paused ?? 0, pausedAt: now };
 }
 
 /** Where a work session stands. */
@@ -173,6 +181,30 @@ export function daySummary(blocks: Block[], active: Active | null, now: number):
 export function accuracy(s: DaySummary): number | null {
   return s.estimated > 0 ? Math.round((s.spentEstimated / s.estimated) * 100) : null;
 }
+
+/** Pomodoro rounds: work and rest minutes; rest 0 means off. */
+export interface Rounds {
+  work: number;
+  rest: number;
+}
+
+/** What holding OK cycles through: the default from settings first, then the usual pairs, then off. No repeats. */
+export function roundsCycle(dflt: Rounds): Rounds[] {
+  const all: Rounds[] = [dflt, { work: 25, rest: 5 }, { work: 50, rest: 10 }, { work: 0, rest: 0 }];
+  const out: Rounds[] = [];
+  for (const r of all) {
+    const off = r.rest <= 0 || r.work <= 0;
+    if (!out.some((o) => (off ? o.rest <= 0 || o.work <= 0 : o.work === r.work && o.rest === r.rest))) out.push(off ? { work: 0, rest: 0 } : r);
+  }
+  return out;
+}
+
+/** "25/5", or "Rounds off". */
+export function roundsLabel(r: Rounds): string {
+  return r.rest > 0 && r.work > 0 ? `${fmt(r.work)}/${fmt(r.rest)}` : "Rounds off";
+}
+
+const fmt = (m: number) => (m >= 1 ? String(Math.round(m)) : `${Math.round(m * 60)}s`);
 
 /** When the estimate runs out for a task started at `started`, or null without an estimate. */
 export function estimateEnd(started: number, estimate: number | null): number | null {
