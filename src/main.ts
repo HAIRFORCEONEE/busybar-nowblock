@@ -52,7 +52,7 @@ const PULSE_STEP_MS = 80;
 /** How long the full flash holds before its message moves to the bottom line. */
 const FLASH_HOLD_MS = 900;
 const CHIME = "shared/sounds/calendar_reminder_ends.snd";
-/** Where the task being worked on is kept, so a restart picks it up again. */
+/** Where versions before 1.0.3 kept the task being worked on. Cleared at launch. */
 const ACTIVE_KEY = "active";
 /** Demo mode's work round and rest: 1 minute and 20 seconds. */
 const DEMO_WORK_MIN = 1;
@@ -121,28 +121,13 @@ const report = (err: unknown) =>
 
 // ---------- The task being worked on ----------
 
-function loadActive(): Active | null {
-  try {
-    const raw = localStorage.getItem(ACTIVE_KEY);
-    if (!raw) return null;
-    const a = JSON.parse(raw) as Active;
-    return typeof a.id === "string" && typeof a.started === "number" ? a : null;
-  } catch {
-    return null;
-  }
-}
-
-/** Sets the active task and keeps it on the bar. Writes only on a change: each write rewrites flash. */
+/**
+ * Sets the task being worked on. It lives only while the app is open: opening Now Block never picks a task back up,
+ * so a timer runs only after Start is pressed on the bar, and only Start and OK write times to Notion.
+ */
 function setActive(a: Active | null): void {
   if (sameActive(active, a)) return;
   active = a;
-  if (demo) return;
-  try {
-    if (a) localStorage.setItem(ACTIVE_KEY, JSON.stringify(a));
-    else localStorage.removeItem(ACTIVE_KEY);
-  } catch (err) {
-    report(err);
-  }
 }
 
 const sameActive = (a: Active | null, b: Active | null) =>
@@ -627,7 +612,13 @@ function stopBrowsing(): void {
 // ---------- App ----------
 
 function main(): void {
-  active = loadActive();
+  // Earlier versions kept the running task on the bar between launches. Clear it so it can't come back.
+  try {
+    localStorage.removeItem(ACTIVE_KEY);
+  } catch (err) {
+    report(err);
+  }
+  active = null;
   draw();
 
   const quit = () => {
