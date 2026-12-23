@@ -1,4 +1,4 @@
-// Now Block: your Notion tasks on BUSY Bar, with a work timer that logs real start and end times.
+// HyperFocus: your Notion tasks on BUSY Bar, with a work timer that logs real start and end times.
 //
 // The time blocks in Notion set the order of the day. Start begins the next task: the bar writes the time to
 // Notion and runs work rounds and rests (25 and 5 minutes by default). OK finishes it: the bar writes the end
@@ -68,7 +68,7 @@ let settings: Settings = DEFAULTS;
 let notion: TaskSource | null = null;
 /**
  * Demo mode: no Notion token or database is set, so a sample day kept in memory stands in for Notion.
- * Trying Now Block for real needs a Notion connection; the demo shows the whole flow without one.
+ * Trying HyperFocus for real needs a Notion connection; the demo shows the whole flow without one.
  */
 let demo = false;
 /** Today's timed tasks, in the day's order. */
@@ -126,7 +126,7 @@ const report = (err: unknown) =>
 // ---------- The task being worked on ----------
 
 /**
- * Sets the task being worked on. It lives only while the app is open: opening Now Block never picks a task back up,
+ * Sets the task being worked on. It lives only while the app is open: opening HyperFocus never picks a task back up,
  * so a timer runs only after Start is pressed on the bar, and only Start and OK write times to Notion.
  */
 function setActive(a: Active | null): void {
@@ -173,11 +173,11 @@ function live(at: number): Live {
 let ready = false;
 
 function view(at: number): View {
-  if (!ready) return { mode: "message", title: "Now Block", line: "Loading...", color: GREY };
+  if (!ready) return { mode: "message", title: "HyperFocus", line: "Loading...", color: GREY };
   if (!loaded) {
     return problem
-      ? { mode: "message", title: "Now Block", line: problem, color: RED }
-      : { mode: "message", title: "Now Block", line: "Loading...", color: GREY };
+      ? { mode: "message", title: "HyperFocus", line: problem, color: RED }
+      : { mode: "message", title: "HyperFocus", line: "Loading...", color: GREY };
   }
   const l = live(at);
   // One step past the last task: the day so far.
@@ -680,7 +680,7 @@ function main(): void {
     setTimeout(unbind, 0);
   };
 
-  // Buttons pressed down while this app was open. The press that opens Now Block from the bar's app list goes to the
+  // Buttons pressed down while this app was open. The press that opens HyperFocus from the bar's app list goes to the
   // launcher, but its release can reach the app as a Start tap: a tap only counts if the app saw it go down.
   const down = { ok: false, start: false, back: false };
 

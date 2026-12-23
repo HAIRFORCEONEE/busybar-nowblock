@@ -1,4 +1,4 @@
-# Testing Now Block
+# Testing HyperFocus
 
 ## Unit tests
 

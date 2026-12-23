@@ -1,6 +1,6 @@
 // Demo mode: a sample day kept in memory, used when no Notion token or database is set.
 //
-// Now Block's real data lives in Notion, so trying it needs a Notion connection. The demo lets anyone see the whole
+// HyperFocus's real data lives in Notion, so trying it needs a Notion connection. The demo lets anyone see the whole
 // flow at once (Start, work rounds and rests, OK) on the bar or in BUSY Bar Emulator. Nothing is sent anywhere and
 // nothing is saved: the sample day starts over at every launch.
 

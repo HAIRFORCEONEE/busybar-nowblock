@@ -1,4 +1,4 @@
-// The app's settings, read once at launch. Users change them under Apps → Now Block → Setup,
+// The app's settings, read once at launch. Users change them under Apps → HyperFocus → Setup,
 // or in the bar's web interface; the app can't change them.
 
 import { device } from "@shared/device";

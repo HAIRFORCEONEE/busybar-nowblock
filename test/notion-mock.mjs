@@ -1,4 +1,4 @@
-// A stand-in for the Notion API, to try Now Block in BUSY Bar Emulator without a Notion account.
+// A stand-in for the Notion API, to try HyperFocus in BUSY Bar Emulator without a Notion account.
 // See test/README.md. Token: ntn_test_token. Database: 0123456789abcdef0123456789abcdef.
 import http from "node:http";
 const PORT = Number(process.env.PORT || 8700);

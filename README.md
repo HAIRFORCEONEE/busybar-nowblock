@@ -1,8 +1,8 @@
-# Now Block
+# HyperFocus for Notion
 
 Your Notion tasks on BUSY Bar, with a focus timer that logs real start and end times.
 
-Put your day in order in Notion by giving each task a time block. Now Block shows the first task that isn't done.
+Put your day in order in Notion by giving each task a time block. HyperFocus shows the first task that isn't done.
 Press **Start** and it writes the real start time to Notion and runs a focus timer: 25 minutes of work, 5 of rest,
 round after round. Press **OK** when you finish: it writes the end time and ticks the task off. The back screen tells
 the people around you whether you're in FOCUS, on a BREAK, or FREE.
@@ -64,7 +64,7 @@ the people around you whether you're in FOCUS, on a BREAK, or FREE.
 
 ## Demo mode: try it without Notion
 
-Now Block works with your own Notion tasks, so using it for real needs a Notion connection (see Set up). To let
+HyperFocus works with your own Notion tasks, so using it for real needs a Notion connection (see Set up). To let
 anyone see it work first, without a Notion account, the app runs a **demo** until a Notion token and database are
 set: a sample day of seven tasks, kept in memory on the bar.
 
@@ -83,7 +83,7 @@ As soon as a token and database are filled in, the app uses Notion instead.
    (internal), give it **Read content** and **Update content** only, and copy its token.
 2. **Give it your tasks database, and nothing else.** In the connection's **Content access** tab, add the database.
    Or open the database in Notion, then **•••** → **Connections** → add it.
-3. **Fill in the settings** on BUSY Bar (**Apps → Now Block → Setup**) or, easier for long text, in the bar's web
+3. **Fill in the settings** on BUSY Bar (**Apps → HyperFocus → Setup**) or, easier for long text, in the bar's web
    interface (**Apps** tab):
    - **Notion token:** the secret from step 1.
    - **Tasks database:** the database's link (Notion → **Share** → **Copy link**) or its ID.
