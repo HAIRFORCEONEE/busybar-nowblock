@@ -1,5 +1,7 @@
 # HyperFocus for Notion
 
+<img src="docs/logo.svg" width="96" alt="HyperFocus for Notion logo: a red lightning bolt">
+
 Your Notion tasks on BUSY Bar, with a focus timer that logs real start and end times.
 
 Put your day in order in Notion by giving each task a time block. HyperFocus shows the first task that isn't done.
